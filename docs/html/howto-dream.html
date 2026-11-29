@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ja" data-theme="auto">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>取り込み済みの会話から wiki の修正案を作る | info-hive</title>
+  <link rel="stylesheet" href="assets/fluent2.css">
+  <link rel="stylesheet" href="assets/manual.css">
+  <link rel="stylesheet" href="assets/manual-print.css" media="print">
+  <script defer src="assets/manual-code.js"></script>
+</head>
+<body class="fui-FluentProvider">
+  <a class="skip-link fui-Link" href="#main">本文へ移動</a>
+  <header class="site-header">
+    <div class="shell"><a class="fui-Link site-name" href="index.html">info-hive</a></div>
+  </header>
+  <main class="shell reading-layout" id="main" tabindex="-1">
+    <nav class="contents" aria-label="このページの目次">
+      <h2>目次</h2>
+      <ul>
+        <li><a class="fui-Link" data-inline href="#prepare">対象の wiki と原本を用意する</a></li>
+        <li><a class="fui-Link" data-inline href="#run">手動で実行する</a></li>
+        <li><a class="fui-Link" data-inline href="#review">修正案を確認する</a></li>
+        <li><a class="fui-Link" data-inline href="#apply">採用する差分を wiki に反映する</a></li>
+        <li><a class="fui-Link" data-inline href="#schedule">定期実行する</a></li>
+      </ul>
+    </nav>
+    <article class="page-content" aria-labelledby="page-title">
+      <header class="intro">
+        <h1 class="fui-Title1" id="page-title">取り込み済みの会話から wiki の修正案を作る</h1>
+        <p><code>dream</code> は、取り込み済みの会話を読み直し、既存の記事に根拠を補う修正案を別のフォルダーに保存します。
+          差分を読んで、採用する変更を決めます。</p>
+      </header>
+
+      <section id="prepare">
+        <h2 class="fui-Subtitle1">対象の wiki と原本を用意する</h2>
+        <ol>
+          <li>wiki プラグイン、Python 3.12〜3.14、Dynamic Workflows が使える認証済みの Claude Code CLI を用意します。
+            Codex から実行する場合も、この CLI で会話を分析します。</li>
+          <li>普段の記事を保存している、初期化済みの wiki を使います。
+            対象の会話がまだなければ、会話の保存範囲と伏せ字を確認し、取り込みを承認します。
+            <a class="fui-Link" data-inline href="commands.html#wikiingest-formats">会話を取り込むコマンド</a></li>
+          <li>wiki のルート、会話の原本を置いたフォルダー、修正案の保存先の絶対パスを用意します。
+            修正案の保存先は wiki と原本のフォルダーの外に置きます。</li>
+        </ol>
+        <p>原本が 250 KB 以下の Markdown で、会話のソースページから見直したい既存記事に wikilink があることを確かめます。
+          リンク先は <code>concepts/</code>、<code>entities/</code>、<code>synthesis/</code> にある記事です。</p>
+      </section>
+
+      <section id="run">
+        <h2 class="fui-Subtitle1">手動で実行する</h2>
+        <p>使っているアプリに合わせて、次のコマンドをチャットに送ります。
+          例のパスは用意した絶対パスに置き換えます。</p>
+        <h3 class="fui-Subtitle2">Claude Code</h3>
+        <pre><code class="language-text">/wiki:dream --wiki "C:/Works/my-project/wiki" --raw-root "C:/Works/my-project/raw" --out "C:/Works/my-project/dream"</code></pre>
+        <h3 class="fui-Subtitle2">Codex</h3>
+        <pre><code class="language-text">$wiki:info-hive dream --wiki "C:/Works/my-project/wiki" --raw-root "C:/Works/my-project/raw" --out "C:/Works/my-project/dream"</code></pre>
+        <p>一度に見直す会話は既定で 2 件です。件数を変えるには <code>--limit</code> に 1〜5 の整数を指定します。</p>
+        <p>実行には数分かかることがあります。実行結果が表示されるまで待ちます。</p>
+      </section>
+
+      <section id="review">
+        <h2 class="fui-Subtitle1">修正案を確認する</h2>
+        <ol>
+          <li>実行結果に表示されたフォルダーごとに <code>proposal.md</code> を開き、対象の wiki と差分の件数を確認します。
+            差分がある場合は、ファイルのパスを報告書に記載された基準ディレクトリからたどります。</li>
+          <li><code>proposal.diff</code> の変更を現在の記事と会話の原本に照らし合わせます。
+            <code>run.json</code> で処理対象とその状態を確認できます。</li>
+        </ol>
+        <p>「今回処理する会話はありません。」と表示された場合は、指定した wiki に会話が取り込まれているかを確認します。
+          対象になるのは原本の SHA-256 が記録され、同じ保存先の台帳で処理済みになっていない会話です。</p>
+        <p>「同じ台帳を使う回が実行中です。」と表示された場合は、先に始まった回の完了を待ちます。</p>
+        <p>会話が「次回に回す会話」に載った場合は、報告書の理由を確認します。
+          関連記事が見つからない場合は、会話のソースページから該当する既存記事にリンクを付けます。
+          原本が上限を超える場合は、対象範囲を絞って別版として取り込みます。
+          原本を特定できない場合は、指定したフォルダーに取り込み時の原本があるかを確認します。
+          実行環境を直して再試行するときは、wiki、原本のフォルダー、保存先に同じパスを使います。</p>
+      </section>
+
+      <section id="apply">
+        <h2 class="fui-Subtitle1">採用する差分を wiki に反映する</h2>
+        <p><code>dream</code> の処理は修正案の保存までです。確認した差分を別途反映します。
+          報告書の差分が 0 件なら、確認はそこで終わりです。</p>
+
+        <h3 class="fui-Subtitle2" id="apply-selected">一部の変更を反映する</h3>
+        <p>Claude Code または Codex に、対象の wiki と <code>proposal.diff</code> のパス、採用する記事や変更箇所を伝えます。
+          現在の記事に対する差分を確認してから、反映を承認します。</p>
+        <blockquote>
+          <p><code>C:/Works/my-project/dream/実行ID/proposal.diff</code> を読んで、<code>C:/Works/my-project/wiki</code> の <code>concepts/検索.md</code> に根拠を追加する変更だけ反映してください。
+            適用前に、現在の記事に対する差分を見せてください。</p>
+        </blockquote>
+
+        <h3 class="fui-Subtitle2">差分をまとめて反映する</h3>
+        <p><code>proposal.diff</code> の変更をすべて採用する場合は、PowerShell から <code>git apply</code> で対象の Markdown ファイルに反映できます。
+          PowerShell で Git が使えることを確認し、例のパスを実際の値に置き換えます。
+          <code>$base</code> には <code>proposal.md</code> に書かれた「差分のパスの基準ディレクトリ」を、
+          <code>$patch</code> には <code>proposal.diff</code> の絶対パスを指定します。</p>
+        <pre><code class="language-powershell">$base = 'C:/Works/my-project/wiki'
+$patch = 'C:/Works/my-project/dream/実行ID/proposal.diff'
+git -c core.autocrlf=false -C "$base" apply --check "$patch"</code></pre>
+        <p>確認が成功したら、同じ PowerShell で適用します。</p>
+        <pre><code class="language-powershell">git -c core.autocrlf=false -C "$base" apply "$patch"</code></pre>
+        <p><code>-c core.autocrlf=false</code> は、この Git コマンドに限って改行の自動変換を抑える指定です。
+          複数のフォルダーに修正案がある場合は、差分ファイルを 1 つずつ確認してから適用します。</p>
+        <p>適用後に対象の記事を開き、採用した変更を確かめます。
+          更新日や変更の記録を残す場合は、適用後に記事の <code>updated</code> と wiki の <code>log.md</code> を更新します。</p>
+        <p>確認でエラーが出たら、基準ディレクトリと差分ファイルのパスを確かめます。
+          修正案を作ったあとで記事が更新されていた場合は、<a class="fui-Link" data-inline href="#apply-selected">現在の記事に合わせて採用する変更の反映を依頼します</a>。</p>
+      </section>
+
+      <section id="schedule">
+        <h2 class="fui-Subtitle1">定期実行する</h2>
+        <p>手動実行で結果を確認したら、同じ絶対パスを使ってローカルの定期タスクを登録できます。
+          同じ wiki と原本を Claude Code と Codex の両方から見直す場合は、修正案の保存先もそろえます。</p>
+        <ul>
+          <li><a class="fui-Link" data-inline href="workflows.html#claude-code-desktop-で定期実行する">Claude Code Desktop で定期タスクを登録する</a></li>
+          <li><a class="fui-Link" data-inline href="workflows.html#codex-で定期実行する">Codex で定期タスクを登録する</a></li>
+        </ul>
+      </section>
+
+      <nav class="page-navigation" aria-label="関連ページ">
+        <a class="fui-Link" href="index.html#help">ハウツーの目次</a>
+        <a class="fui-Link" href="commands.html#wikidream">/wiki:dream のリファレンス</a>
+      </nav>
+    </article>
+  </main>
+</body>
+</html>
