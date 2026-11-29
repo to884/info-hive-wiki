@@ -51,6 +51,38 @@ jobs:
           assert load_legacy_json(original)["score"] == Decimal("0.1000000000000000055511151231257827")
           assert SEMANTIC_WRITES_ENABLED is False
           PY
+      - name: 旧主張の読み取りで固定版と退役を確認する
+        run: |
+          PYTHONPATH=skills/info-hive/scripts python -X utf8 - <<'PY'
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from types import SimpleNamespace
+          from unittest.mock import call, patch
+
+          import wiki_semantic_reader as reader
+
+          release_id = "a" * 64
+          selector = ("fixture", "old-release", "old-claim")
+          keys = dict(zip(("source_wiki_id", "source_release_id", "old_claim_id"), selector, strict=True))
+          confirmed = {"claim_id": "b" * 64, "revision_id": "c" * 64,
+                       "fixed_revision_lifecycle": "accepted",
+                       "decision": {"decision_id": "d" * 64, "disposition": "accept"}}
+          response = {"state": "ready", "legacy_claim": {"confirmed": confirmed, "holds": []}}
+          with TemporaryDirectory() as path:
+              wiki = Path(path).resolve()
+              view = SimpleNamespace(wiki=wiki, release_id=release_id)
+              with patch.object(reader, "_read_view", return_value=response) as read:
+                  with patch.object(reader.publish, "resolve_publication", return_value=view) as resolve:
+                      result = reader.read_legacy_claim(wiki, release_id=release_id, **keys)
+                      assert result["legacy_claim"] == response["legacy_claim"]
+                      assert (result["scope"], result["release_id"]) == ("fixed", release_id)
+                      assert resolve.call_args_list == [call(wiki, release_id), call(wiki, release_id)]
+                      read.assert_called_once_with(view, None, None, False, selector)
+                  retired = reader.publish.RetiredPublication("fixture")
+                  with patch.object(reader.publish, "resolve_publication", side_effect=[view, retired]):
+                      result = reader.read_legacy_claim(wiki, release_id=release_id, **keys)
+                      assert (result["state"], result["legacy_claim"]) == ("retired", None)
+          PY
       - run: python -m unittest discover -s eval/retrieval -p 'test_*.py'
       - run: python -m unittest discover -s eval/scripts -p 'test_*.py'
       - run: python skills/info-hive/scripts/test_link_resolution.py
