@@ -88,19 +88,23 @@ def _append(records, additions):
     return result
 
 
-def _decision(wiki_id, operation_id, request, proposal, activation, context, targets, checks, basis):
+def _decisions(wiki_id, operation_id, request, proposal, activation, context, targets, checks, basis, holds=()):
     inputs = {"basis": basis, "request": request, "operation_id": operation_id}
     if fingerprint("semantic-proposal-v1", inputs) != proposal:
         raise ModelError("検査の対象マニフェストが proposal と一致しません")
     checks = {**checks, "input_manifest": {"state": "pass", "reason": canonical(inputs).decode("utf-8")}}
     report = Record.create(wiki_id, "validation_report", {
         "input_sha256": proposal, "processing_context_id": context, "checks": checks})
-    decision = Record.create(wiki_id, "decision", {
-        "targets": sorted(targets), "proposal_sha256": proposal, "activation_id": activation,
-        "processing_context_id": context, "reports": [report.record_id], "disposition": "accept",
+    decision_fields = {"proposal_sha256": proposal, "activation_id": activation,
+        "processing_context_id": context, "reports": [report.record_id],
         "actor": request["actor"], "reason": request["reason"], "operation_id": operation_id,
-        "recorded_at": request["recorded_at"]})
-    return report, decision
+        "recorded_at": request["recorded_at"]}
+    accepted = Record.create(wiki_id, "decision", {**decision_fields, "targets": sorted(targets),
+                                                  "disposition": "accept"}) if targets else None
+    deferred = [Record.create(wiki_id, "decision", {**decision_fields, "targets": [source],
+        "disposition": "defer", "migration_candidate_revision_ids": candidates, "reason": reason})
+        for source, candidates, reason in holds]
+    return report, accepted, deferred
 
 
 def _raw_guard(base, raw_root):
@@ -291,6 +295,55 @@ def _reachable(records, targets, spaces, fresh):
         raise ModelError("今回の改訂から到達しない候補レコードがあります")
 
 
+def _legacy_claim_migrations(value, records, new_revisions, claim_heads, entries, operation_id, selected):
+    if not isinstance(entries, list) or not entries:
+        raise ModelError("旧主張の対応は空でない配列で指定してください")
+    manifest = value.manifest
+    existing = set(manifest["record_ids"])
+    published = set(manifest["heads"]["claims"].values()) & set(claim_heads.values())
+    assessed = (records[key].payload for key in selected)
+    accepted = new_revisions | {p["revision_id"] for p in assessed if p["revision_id"] in published
+        and p["evidence_state"] == "verified" and records[p["decision_id"]].payload["disposition"] == "accept"}
+    mapped = {store.legacy_claim_key(records[r.payload["legacy_record_id"]])
+              for r in value.records if r.kind == "migration_link"}
+    deferred = {store.legacy_claim_key(records[r.payload["targets"][0]]) for r in value.records
+                if r.kind == "decision" and "migration_candidate_revision_ids" in r.payload}
+    seen, links, holds = set(), [], []
+    for item in entries:
+        if not isinstance(item, dict) or item.keys() != {"legacy_record_id", "disposition", "revision_ids", "reason"}:
+            raise ModelError("旧主張対応には旧行、採否、候補改訂、理由を指定してください")
+        source = digest_id(item["legacy_record_id"])
+        key = store.legacy_claim_key(records.get(source))
+        if source not in existing or key is None:
+            raise ModelError("基準公開版の形式1 JSONL の旧主張を指定してください")
+        if key in mapped or key in seen:
+            raise ModelError("同じ旧主張に確定済みまたは複数の対応を指定できません")
+        seen.add(key)
+        reason = text(item["reason"], "旧主張対応の理由")
+        revisions = item["revision_ids"]
+        if not isinstance(revisions, list):
+            raise ModelError("旧主張の候補改訂は配列で指定してください")
+        revisions = [digest_id(revision) for revision in revisions]
+        if item["disposition"] == "accept":
+            if (len(revisions) != 1 or revisions[0] not in accepted
+                    or records[revisions[0]].payload["lifecycle"] not in {"accepted", "disputed"}):
+                raise ModelError("旧主張の確定対応には採用するか現行評価で確認済みの主張改訂1件を指定してください")
+            links.append(Record.create(key[0], "migration_link", {
+                "legacy_record_id": source, "target": {"kind": "record", "id": revisions[0]},
+                "operation_id": operation_id, "reason": reason}))
+        elif item["disposition"] == "defer":
+            if key in deferred:
+                raise ModelError("同じ旧主張の保留判断はすでに記録されています")
+            if len(revisions) < 2 or not set(revisions) <= published:
+                raise ModelError("旧主張の保留には基準公開版の現行主張改訂を2件以上指定してください")
+            if len({records[r].payload["claim_id"] for r in revisions}) != len(revisions):
+                raise ModelError("旧主張の保留には異なる主張の候補を指定してください")
+            holds.append((source, sorted(revisions), reason))
+        else:
+            raise ModelError("旧主張対応の採否には accept または defer を指定してください")
+    return links, holds
+
+
 def _adopt(value, base, operation_id, request, contract, proposal, public_request, raw_guard):
     m = value.manifest
     additions = [Record.from_dict(item) for item in request["records"]]
@@ -318,8 +371,9 @@ def _adopt(value, base, operation_id, request, contract, proposal, public_reques
                 raise ModelError("候補の前改訂が現在の head と一致しません")
             heads[space][key] = revision
             targets.add(revision)
-    if not targets or any(r.kind in {"entity_revision", "claim_revision"} and r.record_id not in targets
-                          for r in additions if r.record_id not in m["record_ids"]):
+    if (not targets and "legacy_claim_migrations" not in request
+            or any(r.kind in {"entity_revision", "claim_revision"} and r.record_id not in targets
+                   for r in additions if r.record_id not in m["record_ids"])):
         raise ModelError("新しい改訂と明示した head の更新を一致させてください")
     spaces = store._named_ids(records.values())
     _reachable(records, targets, spaces, set(records) - set(m["record_ids"]))
@@ -383,11 +437,7 @@ def _adopt(value, base, operation_id, request, contract, proposal, public_reques
             raise ModelError("支持根拠がないか、反対根拠を disputed として提示していません")
     if used != judgments.keys():
         raise ModelError("対象候補にない支持判断が混ざっています")
-    report, decision = _decision(m["wiki_id"], operation_id, public_request, proposal, m["activation_id"],
-        m["processing_context_id"], targets, {"structure": {"state": "pass"}, "sources": {"state": "pass"},
-        "manual_support": {"state": "pass", "reason": canonical(request["judgments"]).decode("utf-8")}}, base.release_id)
-    records = _append(records.values(), [*assessments, report, decision])
-    # 型・同一性の改訂に依存する旧評価は選択から外す。履歴と端点は変更しない。
+    # 今回の改訂や復元で失効する評価を先に反映し、既存改訂への対応にも同じ選択を使う。
     changed_entities = set(updates["entities"])
     replaced = {records[key].payload["previous_id"] for key in targets}
     selected = [key for key in m["current_assessments"] if records[key].payload["revision_id"] not in replaced
@@ -396,6 +446,20 @@ def _adopt(value, base, operation_id, request, contract, proposal, public_reques
     from wiki_semantic_projection import restored_selection
 
     selected = restored_selection(records, selected, base.invalidated_assessments)
+    links, holds = [], []
+    if "legacy_claim_migrations" in request:
+        links, holds = _legacy_claim_migrations(value, records, set(updates["claims"].values()),
+            heads["claims"], request["legacy_claim_migrations"], operation_id, selected)
+    migration_targets = {key for link in links for key in (link.record_id, link.payload["target"]["id"])}
+    report, decision, deferred = _decisions(m["wiki_id"], operation_id, public_request, proposal, m["activation_id"],
+        m["processing_context_id"], targets | migration_targets,
+        {"structure": {"state": "pass"}, "sources": {"state": "pass"},
+         "manual_support": {"state": "pass", "reason": canonical(request["judgments"]).decode("utf-8")}},
+        base.release_id, holds)
+    audit = [*assessments, *links, *deferred, report]
+    if decision is not None:
+        audit.append(decision)
+    records = _append(records.values(), audit)
     for revision in sorted(targets):
         row = records[revision]
         is_claim = row.kind == "claim_revision"
@@ -425,7 +489,9 @@ def _make(guard, base, operation_id, request, specification):
     expected = {"operation", "actor", "reason", "recorded_at"}
     expected |= {"definition"} if operation == ACTIVATE else {
         "records", "heads", "judgments", "raw_root", "original_confirmations"}
-    if request.keys() != expected:
+    present = request.keys()
+    optional = {"legacy_claim_migrations"} if operation == ADOPT else set()
+    if not expected <= present <= expected | optional:
         raise ModelError("採用操作の入力項目が一致しません")
     if operation == ADOPT and (not isinstance(request["records"], list) or not isinstance(request["judgments"], list)
             or not isinstance(request["original_confirmations"], list)):
@@ -446,7 +512,7 @@ def _make(guard, base, operation_id, request, specification):
         aid = activation_id(m["wiki_id"], operation_id, m["activation_id"], definition.definition_snapshot_id)
         activation = Record.create(m["wiki_id"], "definition_activation", {"activation_id": aid,
             "definition_snapshot_id": definition.definition_snapshot_id, "previous_id": m["activation_id"], "operation_id": operation_id})
-        report, decision = _decision(m["wiki_id"], operation_id, request, proposal, aid, definition.processing_context_id,
+        report, decision, _ = _decisions(m["wiki_id"], operation_id, request, proposal, aid, definition.processing_context_id,
                                      [activation.record_id], {"official_and_capabilities": {"state": "pass"}}, base.release_id)
         records = _append(old.records, [*definition.records(m["wiki_id"]), activation, report, decision])
         value = store.snapshot(records.values(), wiki_id=m["wiki_id"], parent=m["semantic_snapshot_id"], heads=m["heads"],
@@ -490,12 +556,15 @@ def prepare_activation(wiki, operation_id, definition, *, actor, reason, recorde
 
 
 def prepare_adoption(wiki, operation_id, *, records, heads, judgments, raw_root, actor, reason, recorded_at,
-                     original_confirmations=(), capability=None, specification=None):
+                     original_confirmations=(), legacy_claim_migrations=(), capability=None, specification=None):
     """準備時に割当済みの実体IDと固定レコードを受け、型・位置・手動判断を独立に照合する。"""
-    return _prepare(wiki, operation_id, {"operation": ADOPT, "records": [r.to_dict() for r in records],
+    request = {"operation": ADOPT, "records": [r.to_dict() for r in records],
         "heads": heads, "judgments": judgments, "raw_root": str(Path(raw_root).absolute()),
         "original_confirmations": list(original_confirmations), "actor": actor, "reason": reason,
-        "recorded_at": recorded_at}, capability, specification)
+        "recorded_at": recorded_at}
+    if legacy_claim_migrations:
+        request["legacy_claim_migrations"] = list(legacy_claim_migrations)
+    return _prepare(wiki, operation_id, request, capability, specification)
 
 
 class AdoptionOperation:

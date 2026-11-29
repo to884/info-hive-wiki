@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import Decimal
 from hashlib import sha256
 import json
 from pathlib import PurePosixPath
@@ -103,6 +104,17 @@ def load_json(data):
         return value
     except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
         raise ModelError("内部 JSON を読めません") from error
+
+
+def load_legacy_json(raw):
+    """形式1の原文を UTF-8 で読み、小数を丸めずに保持する。"""
+    def reject(value):
+        raise ModelError(f"旧 JSON の非有限数は未対応です: {value}")
+    try:
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object,
+                          parse_float=Decimal, parse_constant=reject)
+    except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
+        raise ModelError("旧 JSON の形式を読み取れません") from error
 
 
 def fingerprint(namespace, value):
@@ -310,7 +322,8 @@ RECORD_FIELDS = {
     "source_snapshot": _fields("reference sha256 media_type", "article_revision_id"),
     "evidence": _fields("source_id quote locator extraction"),
     "evidence_assessment": _fields("claim_id evidence_id definition_snapshot_id processing_context_id position support"),
-    "decision": _fields("targets proposal_sha256 activation_id processing_context_id reports disposition actor reason operation_id recorded_at"),
+    "decision": _fields("targets proposal_sha256 activation_id processing_context_id reports disposition actor reason operation_id recorded_at",
+                        "migration_candidate_revision_ids"),
     "validation_report": _fields("input_sha256 processing_context_id checks"),
     "record_link": _fields("relation from_id to_id reason", "evidence_id decision_id"),
     "article_revision": _fields("page sha256 title origin derived_from"),
@@ -334,7 +347,8 @@ def _validate_payload(wiki_id, kind, value):
     string_fields = {"entity_id", "operation_id", "actor", "reason", "recorded_at", "page", "title",
                      "quote", "media_type", "relation", "origin", "disposition", "format", "table", "legacy_id",
                      "release_id", "position", "support"}
-    array_fields = {"type_refs", "role_bindings", "evidence_links", "targets", "reports", "derived_from"}
+    array_fields = {"type_refs", "role_bindings", "evidence_links", "targets", "reports", "derived_from",
+                    "migration_candidate_revision_ids"}
     object_fields = {"manifest", "lock", "display", "locator", "extraction", "dependencies", "qualifiers", "checks",
                      "reference", "target"}
     for key, item in value.items():
@@ -387,6 +401,13 @@ def _validate_payload(wiki_id, kind, value):
             digest_id(target["id"])
         else:
             text(target["id"], "変換先実体 ID")
+    if "migration_candidate_revision_ids" in value:
+        candidates = value["migration_candidate_revision_ids"]
+        for revision in candidates:
+            digest_id(revision)
+        if (value["disposition"] != "defer" or len(value["targets"]) != 1
+                or len(candidates) < 2 or candidates != sorted(set(candidates))):
+            raise ModelError("旧主張の保留には対象1件と異なる候補改訂2件以上を指定してください")
     if "type_refs" in value:
         for item in value["type_refs"]:
             _definition_ref(item, "concept")
