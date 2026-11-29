@@ -98,6 +98,10 @@
 <td class="fui-TableCell">指定した公開版の主張 1 件について、採用時とその版の評価、参照可能な根拠を返します。</td>
 </tr>
 <tr class="fui-TableRow">
+<td class="fui-TableCell"><code>semantic_legacy_claim</code></td>
+<td class="fui-TableCell">指定した公開版で旧主張の確定した対応と保留履歴を読み取ります。</td>
+</tr>
+<tr class="fui-TableRow">
 <td class="fui-TableCell"><code>index_chunks</code></td>
 <td class="fui-TableCell">rag などからチャンクを受け取り、wiki の外の索引に加える</td>
 </tr>
@@ -277,7 +281,12 @@
 <li>互換グラフに載っている主張は、同じ <code>release_id</code> で <code>graph</code> を呼び、エッジの <code>metadata_json</code> を JSON として読んで <code>claim_id</code> を得ます。互換グラフに投影されない主張は既知の ID で照会します。</li>
 <li><code>semantic_query(wiki, release_id, claim_id)</code> で、その版に保持された採用時の評価と、その版で選ばれた評価を読みます。根拠が変更されたり読めなかったりすると、参照不能の理由を返します。記事を確認する場合は同じ <code>release_id</code> を <code>get_page</code> に渡します。</li>
 </ol>
-<p><code>wiki</code> は両ツールで必須です。<code>release_id</code> は状態照会で省略でき、主張照会では <code>claim_id</code> とともに必須です。両 ID は64桁の小文字の16進数で、不正な ID や公開履歴にない公開版 ID はエラーになります。定義を採用した版に指定された主張 ID がなければ <code>ready</code> と空の <code>claims</code> を返します。</p>
+<p>旧主張 ID からたどる場合は <code>semantic_legacy_claim(wiki, release_id, source_wiki_id, source_release_id, old_claim_id)</code> を使います。後ろの3項目は移行元の wiki ID・意味版 ID・主張 ID です。本文と根拠を読むときは同じ公開版の既存ツールを使います。</p>
+<ul>
+<li><code>legacy_claim.confirmed</code> は新しい <code>claim_id</code>、固定の <code>revision_id</code> と <code>fixed_revision_lifecycle</code>、対応を承認した <code>decision</code> を返します。判断は <code>decision_id</code> と <code>disposition</code> で示します。</li>
+<li><code>legacy_claim.holds</code> は保留判断の <code>decision</code>、<code>reason</code>、それぞれの <code>claim_id</code> と <code>revision_id</code> を持つ <code>candidates</code> を返します。確定がなく保留があれば保留中です。確定がなく保留も空なら、旧主張はあるが対応は未記録です。</li>
+</ul>
+<p><code>wiki</code> は3つのツールで必須です。<code>release_id</code> は状態照会で省略でき、主張と旧主張の照会では必須です。<code>release_id</code> と <code>semantic_query</code> の <code>claim_id</code> は64桁の小文字の16進数です。不正な ID や公開履歴にない公開版 ID はエラーになります。定義を採用した版に指定された主張 ID がなければ <code>semantic_query</code> は <code>ready</code> と空の <code>claims</code> を返します。旧主張が見つからなければ <code>semantic_legacy_claim</code> は <code>ready</code> と <code>legacy_claim: null</code> を返します。</p>
 <p>根拠の <code>readability</code> が <code>unavailable</code> のときは <code>reason</code> を確認してください。<code>raw_root_unavailable</code> は採用時の原本ルートを確認できない場合です。<code>raw_missing</code>、<code>raw_unreadable</code>、<code>raw_changed</code> は、順に原本ファイルの消失、読取失敗、指紋の不一致を示します。<code>article_missing</code> と <code>article_changed</code> は、照会した版に根拠の記事がないか、記事の指紋が異なる場合です。<code>no_adoption</code> は採用時の評価がない場合を示します。</p>
 <h3 id="index_chunks" class="fui-Subtitle2">index_chunks</h3>
 <p>rag がチャンクを渡すためのツールです。wiki の Markdown は変えません。索引は collection ごとに分け、wiki の索引とは混ぜません。</p>

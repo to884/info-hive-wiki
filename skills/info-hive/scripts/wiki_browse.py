@@ -550,16 +550,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self._render_view(name)
 
     def _semantic_view(self, query: str):
-        claim_id = None
+        claim_id, legacy = None, None
         if query:
             try:
                 params = urllib.parse.parse_qs(query, keep_blank_values=True, strict_parsing=True,
-                                               max_num_fields=1, errors="strict")
-                claim_id, = params["claim_id"]
-                if re.fullmatch("[0-9a-f]{64}", claim_id) is None:
-                    raise ValueError("主張 ID")
-            except (KeyError, ValueError):
-                return self._text(400, "主張 ID は小文字の16進数64桁で指定してください")
+                                               max_num_fields=3, errors="strict")
+                if params.keys() == core.LEGACY_CLAIM_LABELS.keys():
+                    if any(len(values) != 1 or not values[0].strip() for values in params.values()):
+                        raise ValueError("旧主張の照会")
+                    legacy = {key: values[0] for key, values in params.items()}
+                elif params.keys() == {"claim_id"}:
+                    claim_id, = params["claim_id"]
+                    if re.fullmatch("[0-9a-f]{64}", claim_id) is None:
+                        raise ValueError("主張 ID")
+                else:
+                    raise ValueError("意味の照会")
+            except ValueError:
+                return self._text(400, "主張 ID を小文字の16進数64桁で指定するか、旧主張を3つの ID で指定してください")
         app = self.server.app
         pinned = app.publication
         if pinned is None:
@@ -575,7 +582,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             result = {"state": "not_published", "release_id": None}
         else:
             try:
-                result = fs.semantic_read(pinned.wiki, pinned.release_id, claim_id)
+                if legacy is None:
+                    result = fs.semantic_read(pinned.wiki, pinned.release_id, claim_id)
+                else:
+                    result = fs.semantic_read(pinned.wiki, pinned.release_id, None, legacy)
             except fs.Stop:
                 return self._text(500, "Ossie の公開版の整合性を確認できません")
             except (fs.Absent, fs.Unknown):
@@ -587,7 +597,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             candidate, stale = app.state.get()
             if stale is None:
                 article_core = candidate
-        body = core.render_semantic(result, claim_id, article_core)
+        body = core.render_semantic(result, claim_id, article_core, legacy)
         if pinned is not None and result["state"] != "retired":
             try:
                 if fs.publication(pinned.wiki, pinned.release_id) != pinned:

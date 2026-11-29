@@ -86,6 +86,7 @@ RAW_MODES = ("text", "link", "basename", "none")
 # figures.js はサーバーの方式で Mermaid の図を描く（ADR-0030）。静的の書き出しには入れない（ADR-0035）
 ASSETS = ("assets/app.js", "assets/style.css", "assets/fluent2.css", "assets/theme.js", "assets/figures.js")
 SEMANTIC_VIEW = "semantic"
+LEGACY_CLAIM_LABELS = {"source_wiki_id": "移行元 wiki ID", "source_release_id": "旧意味版 ID", "old_claim_id": "旧主張 ID"}
 ASSET_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "browse_assets")
 DATA_FILES = ("nav.js", "data/manifest.js", "data/diagnostics.js", "data/search.js")
 EXTERNAL_SCHEMES = ("http", "https", "mailto")
@@ -606,7 +607,44 @@ def _semantic_claim(claim, article_core) -> str:
             + (f'<ul>{"".join(evidence)}</ul>' if evidence else "<p>記録された根拠はありません。</p>"))
 
 
-def render_semantic(result, claim_id=None, article_core=None) -> str:
+def _semantic_legacy_form(selector):
+    inputs = []
+    for key, label in LEGACY_CLAIM_LABELS.items():
+        value = html.escape(selector.get(key, ""))
+        inputs.append(f'<p><label for="_legacy-{key}">{label}</label> '
+                      f'<input id="_legacy-{key}" name="{key}" value="{value}" required></p>')
+    return ('<form id="_semantic-legacy-form" hidden><fieldset><legend>旧主張の照会</legend>'
+            + "".join(inputs) + '<button class="fui-Button" type="submit">旧主張を照会</button></fieldset></form>')
+
+
+def _semantic_legacy(history):
+    if history is None:
+        return "<p>この公開版に指定した旧主張はありません。</p>"
+    confirmed = history["confirmed"]
+    parts = []
+    if confirmed is not None:
+        lifecycle = {"accepted": "採用済み", "disputed": "係争中"}[confirmed["fixed_revision_lifecycle"]]
+        parts.append('<h2 class="fui-Subtitle1">確定した対応</h2><dl>'
+                     f'<dt>新主張 ID</dt><dd><code>{html.escape(confirmed["claim_id"])}</code></dd>'
+                     f'<dt>固定改訂 ID</dt><dd><code>{html.escape(confirmed["revision_id"])}</code></dd>'
+                     f'<dt>固定改訂の状態</dt><dd>{lifecycle}</dd>'
+                     f'<dt>採用判断 ID</dt><dd><code>{html.escape(confirmed["decision"]["decision_id"])}</code></dd>'
+                     '<dt>採否</dt><dd>採用</dd>'
+                     '</dl>')
+    for hold in history["holds"]:
+        label = "保留履歴" if confirmed is not None else "保留中"
+        candidates = "".join(
+            f'<li>主張 ID <code>{html.escape(c["claim_id"])}</code>、改訂 ID <code>{html.escape(c["revision_id"])}</code></li>'
+            for c in hold["candidates"]
+        )
+        parts.append(f'<h2 class="fui-Subtitle1">{label}</h2>'
+                     f'<p>保留判断 ID <code>{html.escape(hold["decision"]["decision_id"])}</code></p>'
+                     '<p>採否　保留</p>'
+                     f'<p>理由　{html.escape(hold["reason"])}</p><ul>{candidates}</ul>')
+    return "".join(parts) if parts else "<p>この旧主張の対応は記録されていません。</p>"
+
+
+def render_semantic(result, claim_id=None, article_core=None, legacy=None) -> str:
     """1 回の公開版照会を、記事索引とは独立したサーバー用の HTML に描く。"""
     state = result["state"]
     messages = {"not_published": "表示できる公開版がありません。", "unconfigured": "Ossie の定義は未設定です。",
@@ -616,14 +654,18 @@ def render_semantic(result, claim_id=None, article_core=None) -> str:
         parts.append(f'<p>公開版 ID <code>{html.escape(result["release_id"])}</code></p>')
     if state == "ready":
         parts.append(f'<p>定義 ID <code>{html.escape(result["definition_snapshot_id"])}</code></p>')
-        if claim_id is None:
+        if claim_id is None and legacy is None:
             parts.append(f'<p>主張 {result["claim_count"]} 件</p>')
         parts.append('<form id="_semantic-form" hidden><label for="_semantic-claim">主張 ID</label> '
                      f'<input id="_semantic-claim" name="claim_id" value="{html.escape(claim_id or "")}" '
                      'required pattern="[0-9a-f]{64}" maxlength="64" title="小文字の16進数64桁"> '
-                     '<button class="fui-Button" type="submit">照会</button></form>'
-                     '<noscript><p>照会欄を使うには JavaScript を有効にしてください。</p></noscript>')
-        if claim_id is not None:
+                     '<button class="fui-Button" type="submit">照会</button></form>')
+        parts.append(_semantic_legacy_form(legacy or {}))
+        parts.append('<noscript><p>照会欄を使うには JavaScript を有効にしてください。</p></noscript>')
+        if legacy is not None:
+            parts.append(f'<p><a href="{SEMANTIC_VIEW}">主張数に戻る</a></p>')
+            parts.append(_semantic_legacy(result["legacy_claim"]))
+        elif claim_id is not None:
             parts.append(f'<p><a href="{SEMANTIC_VIEW}">主張数に戻る</a></p>')
             parts.append(_semantic_claim(result["claims"][0], article_core) if result["claims"]
                          else "<p>この公開版に指定した主張はありません。</p>")

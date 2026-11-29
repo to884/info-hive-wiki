@@ -41,6 +41,7 @@ wiki のプラグインは、検索のためのローカルの MCP サーバー�
 | `graph` | グラフ（`graph/graph.sqlite`）への問い合わせ（`wiki_graph_query.py --json` と同じ結果）。DB は読み取り専用で開く |
 | `semantic_status` | Ossie の公開版、定義、主張数を確認する。登録された原本は開かない |
 | `semantic_query` | 指定した公開版の主張 1 件について、採用時とその版の評価、参照可能な根拠を返す |
+| `semantic_legacy_claim` | 指定した公開版で旧主張の確定した対応と保留履歴を読み取る |
 | `index_chunks` | rag などからチャンクを受け取り、wiki の外の索引に加える |
 
 **拒んだリンクの知らせ（`link_warnings`）。** wiki の記事か記事までの道がリンク（シンボリックリンク、ジャンクション、名前の代理のリパースポイント、ハードリンク）なら、どのツールもその記事を読まない（info-hive-dev の ADR-0029）。`query`、`get_page`、`list_index`、`lint`、`stats`、`graph` の結果には、読まなかったものを `link_warnings`（`{"path", "kind"}` の並び。なければ空）で必ず付ける。`get_page` と `list_index` の `name` で、リンクなので読まない記事を名前で引くと、「見つからない」ではなく「リンクなので読まない」のエラーを返す。
@@ -110,7 +111,12 @@ wiki のプラグインは、検索のためのローカルの MCP サーバー�
 2. 互換グラフに載っている主張は、同じ `release_id` で `graph` を呼び、エッジの `metadata_json` を JSON として読んで `claim_id` を得る。互換グラフに投影されない主張は既知の ID で照会する。
 3. `semantic_query(wiki, release_id, claim_id)` で、その版に保持された採用時の評価と、その版で選ばれた評価を読む。根拠が変更されたり読めなかったりすると、参照不能の理由を返す。記事を確認する場合は同じ `release_id` を `get_page` に渡す。
 
-`wiki` は両ツールで必須。`release_id` は状態照会で省略でき、主張照会では `claim_id` とともに必須。両 ID は64桁の小文字の16進数で、不正な ID や公開履歴にない公開版 ID はエラーになる。定義を採用した版に指定された主張 ID がなければ `ready` と空の `claims` を返す。
+旧主張 ID からたどる場合は、`semantic_legacy_claim(wiki, release_id, source_wiki_id, source_release_id, old_claim_id)` を使う。後ろの3項目は移行元の wiki ID・意味版 ID・主張 ID。本文と根拠を読むときは同じ公開版の既存ツールを使う。
+
+- `legacy_claim.confirmed` は新しい `claim_id`、固定の `revision_id` と `fixed_revision_lifecycle`、対応を承認した `decision` を返す。判断は `decision_id` と `disposition` で示す。
+- `legacy_claim.holds` は保留判断の `decision`、`reason`、それぞれの `claim_id` と `revision_id` を持つ `candidates` を返す。確定がなく保留があれば保留中。確定がなく保留も空なら、旧主張はあるが対応は未記録。
+
+`wiki` は3つのツールで必須。`release_id` は状態照会で省略でき、主張と旧主張の照会では必須。`release_id` と `semantic_query` の `claim_id` は64桁の小文字の16進数。不正な ID や公開履歴にない公開版 ID はエラーになる。定義を採用した版に指定された主張 ID がなければ `semantic_query` は `ready` と空の `claims` を返す。旧主張が見つからなければ `semantic_legacy_claim` は `ready` と `legacy_claim: null` を返す。
 
 根拠の `readability` が `unavailable` のときは `reason` を確認する。`raw_root_unavailable` は採用時の原本ルートを確認できない場合。`raw_missing`、`raw_unreadable`、`raw_changed` は、順に原本ファイルの消失、読取失敗、指紋の不一致を示す。`article_missing` と `article_changed` は、照会した版に根拠の記事がないか、記事の指紋が異なる場合。`no_adoption` は採用時の評価がない場合を示す。
 
