@@ -57,7 +57,7 @@ jobs:
           from pathlib import Path
           from tempfile import TemporaryDirectory
           from types import SimpleNamespace
-          from unittest.mock import call, patch
+          from unittest.mock import Mock, call, patch
 
           import wiki_semantic_reader as reader
 
@@ -71,17 +71,23 @@ jobs:
           with TemporaryDirectory() as path:
               wiki = Path(path).resolve()
               view = SimpleNamespace(wiki=wiki, release_id=release_id)
-              with patch.object(reader, "_read_view", return_value=response) as read:
-                  with patch.object(reader.publish, "resolve_publication", return_value=view) as resolve:
-                      result = reader.read_legacy_claim(wiki, release_id=release_id, **keys)
-                      assert result["legacy_claim"] == response["legacy_claim"]
-                      assert (result["scope"], result["release_id"]) == ("fixed", release_id)
-                      assert resolve.call_args_list == [call(wiki, release_id), call(wiki, release_id)]
-                      read.assert_called_once_with(view, None, None, False, selector)
-                  retired = reader.publish.RetiredPublication("fixture")
-                  with patch.object(reader.publish, "resolve_publication", side_effect=[view, retired]):
-                      result = reader.read_legacy_claim(wiki, release_id=release_id, **keys)
-                      assert (result["state"], result["legacy_claim"]) == ("retired", None)
+              with (patch.object(reader, "_read_view", return_value=response) as read,
+                    patch.object(reader.publish, "resolve_publication", return_value=view) as resolve):
+                  trace = Mock()
+                  trace.attach_mock(resolve, "resolve")
+                  trace.attach_mock(read, "read")
+                  sequence = [call.resolve(wiki, release_id), call.read(view, None, None, False, selector),
+                              call.resolve(wiki, release_id)]
+                  result = reader.read_legacy_claim(wiki, release_id=release_id, **keys)
+                  assert result["legacy_claim"] == response["legacy_claim"]
+                  assert (result["scope"], result["release_id"]) == ("fixed", release_id)
+                  assert trace.mock_calls == sequence
+
+                  trace.reset_mock()
+                  resolve.side_effect = [view, reader.publish.RetiredPublication("fixture")]
+                  result = reader.read_legacy_claim(wiki, release_id=release_id, **keys)
+                  assert (result["state"], result["legacy_claim"]) == ("retired", None)
+                  assert trace.mock_calls == sequence
           PY
       - run: python -m unittest discover -s eval/retrieval -p 'test_*.py'
       - run: python -m unittest discover -s eval/scripts -p 'test_*.py'
