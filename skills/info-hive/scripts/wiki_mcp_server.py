@@ -25,7 +25,7 @@
   裏で動いている埋め込みがある間は止まらない。
 - モデルの読み込み、埋め込み、索引の書き込みは、このプロセスだけが行う。wiki の Markdown は書き換えない。
 
-ツール: query、get_page、list_index、lint、stats、graph、semantic_status、semantic_query、index_chunks。lint、stats、graph は、
+ツール: query、get_page、list_index、lint、stats、graph、semantic_status、semantic_query、semantic_legacy_claim、index_chunks。lint、stats、graph は、
 wiki_lint.py、wiki_graph_lint.py、wiki_stats.py、wiki_graph_query.py の関数を同じプロセスで呼ぶ薄い包みで、
 CLI の --json と同じ形を返す。lint は検査だけで、直す操作は持たない。
 """
@@ -581,6 +581,22 @@ def build_app(state: State, token: str, port: int):
             from wiki_semantic_reader import read_semantics
 
             return read_semantics(wiki_root(wiki), release_id=release_id, claim_id=claim_id)
+        return await offload(run)
+
+    @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+    async def semantic_legacy_claim(wiki: str, release_id: str, source_wiki_id: str, source_release_id: str,
+                                    old_claim_id: str) -> dict:
+        """固定公開版で旧主張の確定改訂、採用判断、保留候補と理由を読む。
+
+        release_id は照会する公開版の ID。source_release_id は移行元の旧意味版 ID。
+        confirmed.fixed_revision_lifecycle は、対応先に固定した改訂の状態を示す。
+        ready で legacy_claim が null なら旧キーが見つからない。退役した版の対応は返さない。
+        """
+        def run():
+            from wiki_semantic_reader import read_legacy_claim
+
+            return read_legacy_claim(wiki_root(wiki), release_id=release_id, source_wiki_id=source_wiki_id,
+                                     source_release_id=source_release_id, old_claim_id=old_claim_id)
         return await offload(run)
 
     @mcp.tool()

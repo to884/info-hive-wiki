@@ -7,14 +7,15 @@
 (function () {
   "use strict";
   if (document.body.classList.contains("page-semantic")) {
-    var semanticForm = document.getElementById("_semantic-form");
-    semanticForm.hidden = false;
-    semanticForm.addEventListener("submit", function (event) {
-      event.preventDefault();
-      var url = new URL(window.location.href);
-      url.search = new URLSearchParams({ claim_id: semanticForm.elements.claim_id.value }).toString();
-      url.hash = "";
-      window.location.assign(url);
+    document.querySelectorAll("#_semantic-form, #_semantic-legacy-form").forEach(function (form) {
+      form.hidden = false;
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        var url = new URL(window.location.href);
+        url.search = new URLSearchParams(new FormData(form)).toString();
+        url.hash = "";
+        window.location.assign(url);
+      });
     });
     return;
   }

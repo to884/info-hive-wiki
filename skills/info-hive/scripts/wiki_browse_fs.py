@@ -181,9 +181,11 @@ class Os:
 
         return resolve_publication(path, release_id)
 
-    def semantic_read(self, path, release_id, claim_id):
-        from wiki_semantic_reader import read_semantic_status, read_semantics
+    def semantic_read(self, path, release_id, claim_id, legacy=None):
+        from wiki_semantic_reader import read_legacy_claim, read_semantic_status, read_semantics
 
+        if legacy is not None:
+            return read_legacy_claim(path, release_id=release_id, **legacy)
         if claim_id is None:
             return read_semantic_status(path, release_id=release_id)
         return read_semantics(path, release_id=release_id, claim_id=claim_id)
@@ -360,10 +362,10 @@ def publication(root, release_id=None):
         raise Stop(str(e)) from e
 
 
-def semantic_read(root, release_id, claim_id):
+def semantic_read(root, release_id, claim_id, legacy=None):
     """公開版の意味を専用 reader の規則で読む。"""
     try:
-        return x("semantic_read", root, release_id, claim_id)
+        return x("semantic_read", root, release_id, claim_id, legacy)
     except ValueError as e:
         raise Stop(str(e)) from e
 

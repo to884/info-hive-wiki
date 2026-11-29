@@ -9,7 +9,7 @@ from wiki_pages import article_path, is_article_path
 from wiki_raw_roots import read_raw_roots
 from wiki_semantic_adopt import EvidenceInputs
 from wiki_semantic_format import detect_bytes
-from wiki_semantic_model import ModelError, digest_id, fingerprint, relative_path
+from wiki_semantic_model import ModelError, digest_id, fingerprint, relative_path, text
 from wiki_semantic_projection import adoption_request
 
 
@@ -175,15 +175,42 @@ def _claims(value, view, guard, files, claim_id):
     return result
 
 
-def _empty_fields(summary):
+def _legacy_decision(row):
+    return {"decision_id": row.record_id, "disposition": row.payload["disposition"]}
+
+
+def _legacy_claim(value, key):
+    history = value.legacy_claim_history(*key)
+    if history is None:
+        return None
+    confirmed = history["confirmed"]
+    if confirmed is not None:
+        revision = confirmed["revision"]
+        confirmed = {"claim_id": confirmed["claim_id"], "revision_id": revision.record_id,
+                     "fixed_revision_lifecycle": revision.payload["lifecycle"],
+                     "decision": _legacy_decision(confirmed["decision"])}
+    holds = []
+    if history["holds"]:
+        records = {row.record_id: row for row in value.records}
+        for hold in history["holds"]:
+            p = hold.payload
+            candidates = [{"claim_id": records[r].payload["claim_id"], "revision_id": r}
+                          for r in p["migration_candidate_revision_ids"]]
+            holds.append({"decision": _legacy_decision(hold), "reason": p["reason"], "candidates": candidates})
+    return {"confirmed": confirmed, "holds": holds}
+
+
+def _empty_fields(summary, legacy):
+    if legacy is not None:
+        return {"legacy_claim": None}
     return {"claim_count": None} if summary else {"article": None, "claims": []}
 
 
-def _read_view(view, article, claim_id, summary):
+def _read_view(view, article, claim_id, summary, legacy=None):
     owner = WriteGuard(view.wiki, strict_root=True)
     files = publish.manifest(owner, owner.root / publish.AREA, view.release_id)["files"]
     guard = WriteGuard(view.root, strict_root=True)
-    result = {"state": "unconfigured", **_empty_fields(summary)}
+    result = {"state": "unconfigured", **_empty_fields(summary, legacy)}
     if article is not None:
         result["article"] = {"path": article, "state": "unavailable"}
         if article in files:
@@ -202,7 +229,9 @@ def _read_view(view, article, claim_id, summary):
     result.update({key: manifest[key] for key in _CONTEXT_KEYS})
     if manifest["activation_id"] is not None:
         result["state"] = "ready"
-        if summary:
+        if legacy is not None:
+            result["legacy_claim"] = _legacy_claim(value, legacy)
+        elif summary:
             result["claim_count"] = len(manifest["heads"]["claims"])
         else:
             result["claims"] = _claims(value, view, guard, files, claim_id)
@@ -219,7 +248,15 @@ def read_semantic_status(wiki, *, release_id=None):
     return _read_semantics(wiki, release_id=release_id, summary=True)
 
 
-def _read_semantics(wiki, *, release_id, claim_id=None, article=None, summary=False):
+def read_legacy_claim(wiki, *, release_id, source_wiki_id, source_release_id, old_claim_id):
+    """固定公開版で、旧主張の確定対応と保留履歴を読む。"""
+    digest_id(release_id)
+    key = (text(source_wiki_id, "旧 wiki ID"), text(source_release_id, "旧意味版 ID"),
+           text(old_claim_id, "旧主張 ID"))
+    return _read_semantics(wiki, release_id=release_id, legacy=key)
+
+
+def _read_semantics(wiki, *, release_id, claim_id=None, article=None, summary=False, legacy=None):
     if claim_id is not None:
         digest_id(claim_id)
     if article is not None and not is_article_path(publish.relative(article)):
@@ -228,13 +265,13 @@ def _read_semantics(wiki, *, release_id, claim_id=None, article=None, summary=Fa
     archive = publish.archived_root(wiki)
     requested = release_id if release_id is not None else archive[1] if archive else None
     result = {"state": "not_published", "scope": "tip" if requested is None else "fixed",
-              "release_id": requested, **_empty_fields(summary), **dict.fromkeys(_CONTEXT_KEYS)}
+              "release_id": requested, **_empty_fields(summary, legacy), **dict.fromkeys(_CONTEXT_KEYS)}
     try:
         view = publish.resolve_publication(wiki, release_id)
         if view is None:
             return result
         result["release_id"] = view.release_id
-        reply = _read_view(view, article, claim_id, summary)
+        reply = _read_view(view, article, claim_id, summary, legacy)
         # 先頭が進んでも初めに選んだ版を再照合し、読取中の退役も反映する。
         if publish.resolve_publication(view.wiki, view.release_id) != view:
             raise publish.PublicationError("意味の読取中に復元の照合状態が変わりました")
