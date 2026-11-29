@@ -22,6 +22,35 @@ jobs:
       - run: python -m pip install PyYAML==6.0.3 fastembed==0.8.0 sqlite-vec==0.1.9
       - run: python -m compileall -q skills/info-hive/scripts eval/evolution eval/decisions
       - run: python eval/check_encoding.py
+      - name: 形式2の旧主張 ID の照合と配布ガードを確認する
+        run: |
+          PYTHONPATH=skills/info-hive/scripts python -X utf8 - <<'PY'
+          from base64 import b64encode
+          from decimal import Decimal
+          from wiki_semantic_model import Record, SEMANTIC_WRITES_ENABLED, load_legacy_json
+          from wiki_semantic_store import snapshot
+
+          original = (b'{"table":"claims","wiki_id":"fixture","id":"old-claim",'
+                      b'"score":0.1000000000000000055511151231257827}')
+          payload = {
+              "format": "ossie-v1-jsonl", "table": "claims", "release_id": "old-release",
+              "legacy_id": "old-claim", "original": {
+                  "encoding": "utf8-base64", "content": b64encode(original).decode("ascii"),
+              },
+          }
+          source = Record.create("fixture", "legacy_record", payload)
+          value = snapshot([source], wiki_id="fixture")
+          assert value.legacy_claim_history("fixture", "old-release", "old-claim") == {
+              "confirmed": None, "holds": [],
+          }
+          assert value.legacy_claim_history("fixture", "other-release", "old-claim") is None
+          for wiki_id, claim_id in (("fixture", "other-claim"), ("other-wiki", "old-claim")):
+              mismatch = Record.create(wiki_id, "legacy_record", {**payload, "legacy_id": claim_id})
+              value = snapshot([mismatch], wiki_id=wiki_id)
+              assert value.legacy_claim_history(wiki_id, "old-release", claim_id) is None
+          assert load_legacy_json(original)["score"] == Decimal("0.1000000000000000055511151231257827")
+          assert SEMANTIC_WRITES_ENABLED is False
+          PY
       - run: python -m unittest discover -s eval/retrieval -p 'test_*.py'
       - run: python -m unittest discover -s eval/scripts -p 'test_*.py'
       - run: python skills/info-hive/scripts/test_link_resolution.py

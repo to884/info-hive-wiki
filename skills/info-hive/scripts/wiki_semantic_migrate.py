@@ -6,29 +6,19 @@ from contextlib import closing
 from dataclasses import dataclass
 from decimal import Decimal
 from hashlib import sha256
-import json
 from pathlib import Path
 import re
 import sqlite3
 
 from wiki_fsguard import WriteGuard
-from wiki_semantic_model import Record, ModelError, canonical, digest_id, fingerprint, load_json, relative_path, text, _unique_object
+from wiki_semantic_model import (Record, ModelError, canonical, digest_id, fingerprint, load_json, load_legacy_json,
+                                 relative_path, text)
 from wiki_semantic_store import Snapshot, snapshot
 
 
 KNOWN_TABLES = frozenset({"definitions", "entities", "articles", "claims", "revisions", "heads",
                           "evidence", "supports", "references", "record_references", "holds",
                           "decisions", "legacy_refs"})
-
-
-def _json(raw):
-    def reject(value):
-        raise ModelError(f"旧 JSON の非有限数は未対応です: {value}")
-    try:
-        return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object,
-                          parse_float=Decimal, parse_constant=reject)
-    except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
-        raise ModelError("旧 JSON の形式を読み取れません") from error
 
 
 def _cell(value):
@@ -109,13 +99,13 @@ def _preview_legacy(directory, *, operation_id, basis, catalog):
             raise ModelError("指定した旧 catalog がありません")
         catalog_check = (catalog_guard, catalog, raw_catalog)
         if raw_catalog is not None:
-            original_catalog = _json(raw_catalog)
+            original_catalog = load_legacy_json(raw_catalog)
             if (not isinstance(original_catalog, dict) or "semantic_format" in original_catalog
                     and (type(original_catalog["semantic_format"]) is not int or original_catalog["semantic_format"] != 1)):
                 raise ModelError("旧 catalog は形式1ではありません")
             inputs["ontology/definition.json"] = raw_catalog
             source_locations["ontology/definition.json"] = (catalog_guard, catalog)
-    release = _json(inputs["release.json"])
+    release = load_legacy_json(inputs["release.json"])
     if (not isinstance(release, dict) or "semantic_format" in release
             and (type(release["semantic_format"]) is not int or release["semantic_format"] != 1)):
         raise ModelError("旧形式1の意味マニフェストを指定してください")
@@ -145,7 +135,7 @@ def _preview_legacy(directory, *, operation_id, basis, catalog):
         if not line.strip():
             diagnostics.append({"code": "blank_legacy_jsonl_line", "line": i + 1})
             continue
-        row = _json(line)
+        row = load_legacy_json(line)
         if not isinstance(row, dict) or not isinstance(row.get("table"), str) or row["table"] not in data_rows:
             raise ModelError("旧 JSONL に未登録の表または不正な行があります")
         table = row["table"]

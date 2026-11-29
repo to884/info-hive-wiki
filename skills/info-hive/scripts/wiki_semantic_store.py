@@ -1,5 +1,6 @@
 """P2 の固定保存形式。正本は JSONL とマニフェスト、SQLite は再生成物。"""
 
+from base64 import b64decode
 from collections import Counter
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
@@ -8,7 +9,8 @@ import sqlite3
 from tempfile import TemporaryDirectory
 
 from wiki_fsguard import WriteGuard
-from wiki_semantic_model import Record, ModelError, canonical, current_eligible, digest_id, fingerprint, load_json, relative_path, text
+from wiki_semantic_model import (Record, ModelError, canonical, current_eligible, digest_id, fingerprint, load_json,
+                                 load_legacy_json, relative_path, text)
 
 
 MANIFEST_KEYS = frozenset({"semantic_format", "wiki_id", "parent", "record_ids", "heads",
@@ -63,10 +65,29 @@ def _named_ids(records):
     return spaces
 
 
+def legacy_claim_key(row):
+    """固定保存した形式1 JSONL の主張の範囲と旧IDを返す。"""
+    if row is not None and row.kind == "legacy_record":
+        p = row.payload
+        if (p["format"], p["table"]) == ("ossie-v1-jsonl", "claims"):
+            original = p["original"]
+            if original.get("encoding") != "utf8-base64":
+                return None
+            try:
+                body = load_legacy_json(b64decode(original["content"], validate=True))
+            except (KeyError, TypeError, ValueError):
+                return None
+            if (isinstance(body, dict) and body.get("table") == "claims"
+                    and body.get("wiki_id") == row.wiki_id and body.get("id") == p["legacy_id"]):
+                return row.wiki_id, p["release_id"], p["legacy_id"]
+    return None
+
+
 def _project(records, manifest):
     """参照先の種類・所有者まで照合する。原文の支持や採用を判断しない。"""
     spaces = _named_ids(records)
     refs, roles = [], []
+    claim_links, claim_holds, accepted_targets = {}, {}, {}
     def target(namespace, key, kinds=None):
         try:
             r = spaces[namespace][key]
@@ -143,6 +164,18 @@ def _project(records, manifest):
                     raise ModelError("検査報告の処理条件が一致しません")
             if r.kind == "decision":
                 array("targets", p["targets"])
+                if p["disposition"] == "accept":
+                    for key in p["targets"]:
+                        accepted_targets.setdefault((p["operation_id"], key), []).append(r)
+                if "migration_candidate_revision_ids" in p:
+                    key = legacy_claim_key(target("record", p["targets"][0]))
+                    if key is None or key in claim_holds:
+                        raise ModelError("移行保留の対象が旧主張でないか、同じ旧主張の保留が重複しています")
+                    claim_holds[key] = p["operation_id"]
+                    candidates = p["migration_candidate_revision_ids"]
+                    array("migration_candidate_revision_ids", candidates, {"claim_revision"})
+                    if len({target("record", key).payload["claim_id"] for key in candidates}) != len(candidates):
+                        raise ModelError("移行保留の候補が同じ主張を指しています")
             elif r.kind == "current_assessment":
                 add("revision_id", p["revision_id"], kinds={"entity_revision", "claim_revision"})
                 decision = add("decision_id", p["decision_id"], kinds={"decision"})
@@ -165,8 +198,22 @@ def _project(records, manifest):
             relative_path(p["page"])
             array("derived_from", p["derived_from"], {"article_revision", "source_snapshot", "evidence", "claim_revision"})
         elif r.kind == "migration_link":
-            add("legacy_record_id", p["legacy_record_id"], kinds={"legacy_record"})
-            add("target", p["target"]["id"], p["target"]["kind"])
+            old = add("legacy_record_id", p["legacy_record_id"], kinds={"legacy_record"})
+            new = add("target", p["target"]["id"], p["target"]["kind"])
+            key = legacy_claim_key(old)
+            if key is not None or new.kind == "claim_revision":
+                if (key is None or key in claim_links or new.kind != "claim_revision"
+                        or new.payload["lifecycle"] not in {"accepted", "disputed"}):
+                    raise ModelError("旧主張の確定対応が重複しているか、採用済み主張改訂を指していません")
+                claim_links[key] = (r, new.record_id)
+
+    for key, (link, revision) in claim_links.items():
+        operation = link.payload["operation_id"]
+        if claim_holds.get(key) == operation:
+            raise ModelError("同じ旧主張を同じ操作で保留と確定にはできません")
+        decisions = accepted_targets.get((operation, link.record_id), ())
+        if len(decisions) != 1 or revision not in decisions[0].payload["targets"]:
+            raise ModelError("旧主張の確定対応と改訂に同じ操作の採用判断がありません")
 
     return {"record_refs": sorted(refs), "roles": sorted(roles), **_selected_state(records, manifest, target)}
 
@@ -294,6 +341,34 @@ class Snapshot:
         catalog["definitions"] = {key: {"root": f"definitions/{key}", "manifest": row.payload["manifest"]}
                                   for key, row in _named_ids(self.records)["definition"].items()}
         return canonical(catalog) + b"\n"
+
+    def legacy_claim_history(self, source_wiki_id, source_release_id, old_claim_id):
+        """旧版の主張から、固定された採用改訂と保留判断をたどる。"""
+        key = (text(source_wiki_id), text(source_release_id), text(old_claim_id))
+        sources = {row.record_id for row in self.records if legacy_claim_key(row) == key}
+        if not sources:
+            return None
+        mapping, holds = None, []
+        for row in self.records:
+            if row.kind not in {"migration_link", "decision"}:
+                continue
+            p = row.payload
+            if row.kind == "migration_link" and p["legacy_record_id"] in sources:
+                mapping = row
+            elif (row.kind == "decision" and "migration_candidate_revision_ids" in p
+                  and p["targets"][0] in sources):
+                holds.append(row)
+        confirmed = None
+        if mapping is not None:
+            p = mapping.payload
+            revision = next(row for row in self.records if row.record_id == p["target"]["id"])
+            decision = next(row for row in self.records if row.kind == "decision"
+                            and row.payload["disposition"] == "accept"
+                            and row.payload["operation_id"] == p["operation_id"]
+                            and mapping.record_id in row.payload["targets"])
+            confirmed = {"link": mapping, "claim_id": revision.payload["claim_id"],
+                         "revision": revision, "decision": decision}
+        return {"confirmed": confirmed, "holds": holds}
 
 
 def snapshot(records, *, wiki_id, parent=None, heads=None, definition_snapshot_id=None,
