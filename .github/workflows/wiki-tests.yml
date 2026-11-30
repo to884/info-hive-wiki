@@ -89,6 +89,42 @@ jobs:
                   assert (result["state"], result["legacy_claim"]) == ("retired", None)
                   assert trace.mock_calls == sequence
           PY
+      - name: 形式2の移行プレビューと無変更を確認する
+        run: |
+          python -X utf8 -B - <<'PY'
+          import json
+          from pathlib import Path
+          import subprocess
+          import sys
+          from tempfile import TemporaryDirectory
+
+          def contents(root):
+              return {path.relative_to(root): path.read_bytes() if path.is_file() else None
+                      for path in root.rglob("*")}
+
+          with TemporaryDirectory() as directory:
+              wiki = Path(directory)
+              (wiki / "SCHEMA.md").write_text("# 試験 wiki", encoding="utf-8")
+              command = [sys.executable, "-X", "utf8", "-B", "skills/info-hive/scripts/wiki_apply.py",
+                         "preview-semantic-migration", "--wiki", str(wiki), "--operation-id", "a" * 32]
+              before = contents(wiki)
+              run = subprocess.run(command, capture_output=True, encoding="utf-8", timeout=30)
+              assert run.returncode == 0, run.stderr
+              result = json.loads(run.stdout)
+              assert (result["state"], result["applicable"], result["report"]) == (
+                  "legacy_bundle_missing", False, None), result
+              assert "plan_sha256" not in result, result
+              assert contents(wiki) == before
+
+              catalog = wiki / "ontology" / "definition.json"
+              catalog.parent.mkdir()
+              catalog.write_text('{"semantic_format":1}', encoding="utf-8")
+              before = contents(wiki)
+              run = subprocess.run(command, capture_output=True, encoding="utf-8", timeout=30)
+              assert (run.returncode, run.stdout) == (1, ""), run
+              assert "旧 Ossie バンドルのファイルが不足しています" in run.stderr, run.stderr
+              assert contents(wiki) == before
+          PY
       - run: python -m unittest discover -s eval/retrieval -p 'test_*.py'
       - run: python -m unittest discover -s eval/scripts -p 'test_*.py'
       - run: python skills/info-hive/scripts/test_link_resolution.py
