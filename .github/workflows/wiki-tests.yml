@@ -125,6 +125,66 @@ jobs:
               assert "旧 Ossie バンドルのファイルが不足しています" in run.stderr, run.stderr
               assert contents(wiki) == before
           PY
+      - name: 初回公開の受領証の中断復旧と配布ガードを確認する
+        run: |
+          PYTHONPATH=skills/info-hive/scripts python -X utf8 -B - <<'PY'
+          from pathlib import Path
+          import subprocess
+          import sys
+          from tempfile import TemporaryDirectory
+
+          import wiki_apply as publish
+          from wiki_semantic_initialize import prepare_initialization
+          from wiki_semantic_model import ModelError, SEMANTIC_WRITES_ENABLED
+
+          with TemporaryDirectory() as directory:
+              root = Path(directory)
+              wiki, candidate = root / "wiki", root / "candidate"
+              wiki.mkdir()
+              (wiki / "SCHEMA.md").write_bytes(b"# Test wiki\n")
+              operation = "a" * 32
+              assert SEMANTIC_WRITES_ENABLED is False
+              try:
+                  prepare_initialization(wiki, candidate, operation)
+              except ModelError as error:
+                  assert "配布版では無効" in str(error), error
+              else:
+                  raise AssertionError("配布版が隔離能力なしの初期化を許可した")
+              assert list(wiki.iterdir()) == [wiki / "SCHEMA.md"]
+              assert not candidate.exists()
+
+              # 形式1の既存 writer を、ファイルを固定する最小の公開候補で試す。
+              for name in publish.REQUIRED:
+                  path = candidate / name
+                  path.parent.mkdir(parents=True, exist_ok=True)
+                  path.write_bytes(b"{}" if path.suffix == ".json" else b"")
+              plan = publish.build_plan(wiki, candidate, plan_id=operation, live_base=publish.capture_live_base(wiki))
+              document = publish.encoded(plan)
+              checksum = publish.digest(document)
+              process = subprocess.run([sys.executable, "-X", "utf8", "-B", "-c", '''
+          import json
+          import os
+          import sys
+          import wiki_apply as publish
+
+          def stop(point):
+              if point == "receipt_prepared":
+                  os._exit(71)
+
+          wiki, candidate, checksum = sys.argv[1:]
+          publish.apply_plan(wiki, candidate, json.load(sys.stdin), checksum, checkpoint=stop)
+          ''', str(wiki), str(candidate), checksum], input=document, timeout=30)
+              assert process.returncode == 71, process.returncode
+              area = wiki / publish.AREA
+              assert (area / publish.JOURNAL).is_file()
+              assert len(list((area / "receipts").glob(".wiki-initial-*.tmp"))) == 1
+              unavailable = root / "missing"
+              recovered = publish.apply_plan(wiki, unavailable, plan, checksum)
+              assert publish.apply_plan(wiki, unavailable, plan, checksum) == recovered
+              assert list((area / "receipts").iterdir()) == [area / "receipts" / (operation + ".json")]
+              assert list((area / "releases").iterdir()) == [area / "releases" / recovered["release_id"]]
+              assert not (area / publish.JOURNAL).exists()
+          PY
       - run: python -m unittest discover -s eval/retrieval -p 'test_*.py'
       - run: python -m unittest discover -s eval/scripts -p 'test_*.py'
       - run: python skills/info-hive/scripts/test_link_resolution.py
