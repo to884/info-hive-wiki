@@ -49,6 +49,7 @@
           <li>スタートメニューの「Windows PowerShell」を「管理者として実行」で開きます。</li>
           <li>次のコマンドの「ダウンロードした MSIX のパス」を、ファイルのフルパスに置き換えて実行します。<pre><code>Add-AppxPackage -Path "ダウンロードした MSIX のパス"</code></pre></li>
         </ol>
+        <p>Microsoft Store 外のアプリのインストールが許可されていないために MSIX の導入が止まった場合は、サイドロードを許可する必要があります。個人の PC では、Windows の「設定」で「開発者モード」を検索してオンにし、確認画面で「はい」を選んでから <code>Add-AppxPackage</code> を再実行します。組織が管理する PC では、サイドロードを許可できるか管理者に確認してください。<a class="fui-Link" data-inline href="https://learn.microsoft.com/ja-jp/windows/application-management/sideload-apps-in-windows#windows-11-setting">Microsoft の設定手順</a></p>
         <p>スタートメニューから Claude を開いてサインインします。</p>
       </section>
 
