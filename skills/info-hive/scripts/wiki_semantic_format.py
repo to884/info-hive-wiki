@@ -1,5 +1,6 @@
 """意味保存形式の識別。P2 は形式2・未知形式を既存 writer へ渡さない。"""
 
+from hashlib import sha256
 from io import BytesIO
 import json
 from wiki_semantic_model import ModelError, _unique_object
@@ -8,14 +9,31 @@ from wiki_semantic_model import ModelError, _unique_object
 FORMAT_PATHS = ("ontology/definition.json", "ontology/ossie/release.json", "ontology/ossie/records.jsonl")
 
 
-def detect(guard):
+def detect(guard, *, files=None):
     try:
         declarations = tuple(guard.read_bytes(guard.root / name)
                              for name in FORMAT_PATHS[:2])
+        if files is not None:
+            for name, data in zip(FORMAT_PATHS, declarations):
+                if (sha256(data).hexdigest() if data is not None else None) != files.get(name):
+                    raise ModelError(f"意味成果物の指紋が一致しません: {name}")
         with guard.open_read(guard.root / FORMAT_PATHS[2], missing_ok=True) as stream:
-            return _detect(declarations, stream if stream is not None else ())
+            rows = stream if stream is not None else ()
+            if files is not None:
+                rows = _checked_records(stream, files.get(FORMAT_PATHS[2]))
+            return _detect(declarations, rows)
     except OSError as error:
         raise ModelError("意味保存形式を判定できません") from error
+
+
+def _checked_records(stream, expected):
+    digest = sha256()
+    if stream is not None:
+        for row in stream:
+            digest.update(row)
+            yield row
+    if (digest.hexdigest() if stream is not None else None) != expected:
+        raise ModelError(f"意味成果物の指紋が一致しません: {FORMAT_PATHS[2]}")
 
 
 def detect_bytes(catalog, manifest, records):
