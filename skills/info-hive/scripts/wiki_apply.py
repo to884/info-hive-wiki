@@ -431,8 +431,10 @@ def semantic_commit_gate(semantic, guard):
     """意味操作に応じた日誌確定前の照合を行う。"""
     if semantic is None:
         return nullcontext(lambda: None)
+    from wiki_semantic_initialize import Initialization
     from wiki_semantic_projection import PageTransition
-    if type(semantic) is PageTransition:
+    if type(semantic) in (Initialization, PageTransition):
+        # 初期化の保留ロックは共通の初回公開が取る。
         return nullcontext(lambda: None)
     from wiki_semantic_apply import commit_gate
     return commit_gate(semantic, guard)
@@ -448,6 +450,10 @@ def check_semantic_transition(wiki, candidate, base, semantic=None, *, base_rele
         require_semantic_format1(WriteGuard(candidate, strict_root=True))
         if base is not None:
             require_semantic_format1(WriteGuard(base, strict_root=True))
+        return
+    from wiki_semantic_initialize import Initialization, verify_candidate
+    if type(semantic) is Initialization:
+        verify_candidate(semantic, wiki=wiki, candidate=candidate, base=base, stage=verify_inputs)
         return
     import wiki_semantic_projection as page_save
     if type(semantic) is page_save.PageTransition:
@@ -695,6 +701,16 @@ def republish_temp(path, tx):
     return path.with_name(f".wiki-republish-{tx['plan_id']}-{path.name}.tmp")
 
 
+def initial_publication_temp(path, tx):
+    return path.with_name(f".wiki-initial-{tx['plan_id']}-{path.name}.tmp")
+
+
+def initial_publication_temp_pairs(guard, area, tx):
+    receipt_path = area / "receipts" / f"{tx['plan_id']}.json"
+    for path in (receipt_path, area / "current", area / HEAD, guard.root / MARKER):
+        yield initial_publication_temp(path, tx), path
+
+
 def republish_visible_tip(guard, area, tx, checksum):
     from wiki_live_return import verify_result
 
@@ -809,13 +825,17 @@ def finish_journal(guard, area, checkpoint=lambda _: None):
     tx = read_publication_journal(guard, area)
     if tx is None:
         return None
+    plan_id, approved_sha, old, release_id = (tx[key] for key in ("plan_id", "plan_sha256", "previous", "release_id"))
+    receipt_path = area / "receipts" / f"{plan_id}.json"
+    if old is None:
+        # 初回公開の一時名が残っていても、日誌に属するものだけを回収する。
+        for temporary, path in initial_publication_temp_pairs(guard, area, tx):
+            guard.clear_exclusive_temp(temporary, path)
     mode_name, fingerprint = mode_marker(guard)
     is_republish = "return_sha256" in tx
     if (guard.file_info(area / RETURN_JOURNAL) is not None or mode_name == "returning"
             or (mode_name == "live" and not is_republish)):
         raise PublicationError("公開の日誌と切り戻しの記録が同時に存在します")
-    plan_id, approved_sha, old, release_id = (tx[key] for key in ("plan_id", "plan_sha256", "previous", "release_id"))
-    receipt_path = area / "receipts" / f"{plan_id}.json"
     if is_republish:
         for path in (receipt_path, area / "current", area / HEAD, guard.root / MARKER,
                      archived_return(area, tx["return_sha256"])):
@@ -890,8 +910,7 @@ def finish_journal(guard, area, checkpoint=lambda _: None):
     if begin != release_id:
         checkpoint("before_pointer")
         if not mode:
-            guard.write_bytes(guard.root / MARKER, MARKER_BYTES)
-            sync_directory(guard.root)
+            write_publication_file(guard, guard.root / MARKER, MARKER_BYTES, tx, checkpoint, "marker_prepared")
         if existing is None:
             write_publication_file(guard, receipt_path, encoded(result), tx, checkpoint, "receipt_prepared")
             sync_directory(area / "receipts")
@@ -915,7 +934,11 @@ def finish_journal(guard, area, checkpoint=lambda _: None):
 
 
 def write_publication_file(guard, path, data, tx, checkpoint, point, *, replace=False):
-    temporary = republish_temp(path, tx) if "return_sha256" in tx else None
+    temporary = None
+    if "return_sha256" in tx:
+        temporary = republish_temp(path, tx)
+    elif tx["previous"] is None:
+        temporary = initial_publication_temp(path, tx)
     guard.write_bytes(path, data, replace=replace, delays=REPLACE_DELAYS, temporary=temporary,
                       before_publish=lambda: checkpoint(point))
     sync_directory(path.parent)
@@ -933,8 +956,14 @@ def apply_plan(wiki, source, plan, expect_sha256, *, checkpoint=lambda _: None, 
     if not isinstance(plan, dict) or plan.keys() not in (standard, standard | {"return_sha256", "include", "exclude"}):
         raise PublicationError("公開計画の形式が不正です")
     is_republish = "return_sha256" in plan
-    if semantic is not None and (is_republish or plan["base"] is None):
-        raise PublicationError("意味採用や通常保存の照合条件は初回公開・再公開には渡せません")
+    initialization = False
+    if semantic is not None:
+        from wiki_semantic_initialize import Initialization
+        initialization = type(semantic) is Initialization
+        if initialization and (is_republish or plan["base"] is not None):
+            raise PublicationError("意味の初期化は初回公開だけに使えます")
+        if not initialization and (is_republish or plan["base"] is None):
+            raise PublicationError("意味採用や通常保存の照合条件は初回公開・再公開には渡せません")
     if plan["format"] != (3 if is_republish else 2) or digest(encoded(plan)) != checked(expect_sha256):
         raise PublicationError("承認した計画の指紋が一致しません")
     wiki = Path(wiki).absolute()
@@ -955,6 +984,9 @@ def apply_plan(wiki, source, plan, expect_sha256, *, checkpoint=lambda _: None, 
             raise PublicationError("再公開には切り戻した版を指定してください")
         checked(plan["live_base"])
     plan_id = checked(plan["plan_id"], PLAN_ID)
+    if initialization:
+        from wiki_semantic_initialize import authorize
+        authorize(semantic, WriteGuard(wiki, strict_root=True), plan_id)
     files = plan["files"]
     verify_files(files)
     if plan["definition_id"] != definition_fingerprint(files):
@@ -1048,6 +1080,9 @@ def apply_plan(wiki, source, plan, expect_sha256, *, checkpoint=lambda _: None, 
                     # 待ち切れなかったライブ計画は共通ロックの外で保留を記録する。
                     with guard.hold_lock(area / "pending.lock", timeout=180):
                         check_initial_live(guard, plan["live_base"], "再公開" if is_republish else "初回公開")
+                        if active is None and any(guard.entry_info(temporary) is not None
+                                                  for temporary, _ in initial_publication_temp_pairs(guard, area, journal)):
+                            raise Conflict("初回公開の一時名に既存のファイルがあります。内容を確認してください")
                         if is_republish:
                             from wiki_republish import check_candidate
                             check_candidate(guard, area, active, plan, WriteGuard(stage / "wiki", strict_root=True),
