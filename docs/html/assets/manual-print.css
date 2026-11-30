@@ -57,6 +57,7 @@ li + li { margin-block-start: var(--spacingVerticalXS); }
 h1, h2, h3 { break-after: avoid; }
 p, li { orphans: 2; widows: 2; }
 pre, blockquote, figure, .check, .page-navigation { break-inside: avoid; }
+.manual-diagram { max-block-size: 250mm; break-inside: avoid; }
 pre, blockquote, .check { padding-block: var(--spacingVerticalS); }
 pre code { font-family: "BIZ UDGothic", "MS Gothic", var(--fontFamilyMonospace); }
 .code-toolbar { display: none; }

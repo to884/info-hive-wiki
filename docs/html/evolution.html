@@ -70,19 +70,114 @@
 </div>
 <p>このプロジェクトでの取り入れ方には、論文と異なる点があります。推論には事実情報のタスク用 wiki を使わせ、最適化側の学習履歴は見せません。1回の実行で扱うスキルは1つです。改善案は、論文のようにツールを使うプロポーザーではなく、渡された証拠から構造化された提案として作ります。記録するのは公開されたツールの観測結果で、非公開の推論は残しません。スキルを段階的に見つけるネイティブの仕組みは測定していません。このプロジェクトは、9 つのホストに対応するアダプターを用意し、取り込み、グラフ、ハイブリッド検索をアサーションで検査します。インストール済みスキルへの変更には明示的な承認を求めます。持ち運べる証拠のバンドルと、リクエスト前に API の費用を予約する仕組みも、このプロジェクト独自の実装です。</p>
 <p>この実装には論文の手法を取り入れています。論文のベンチマーク研究の再現は対象外です。移植元で<span>公開したワークフローの研究</span>では、提案された2つの変更はどちらも却下され、品質の向上は示されませんでした。変更しないスキルとの比較で、Codex は 3/8 対 2/8、Claude は 3/8 対 3/8 でした。レポートには、当初の評価器の制約と、その後の訂正も残しています。5つのホストは、まだアカウント、クライアント、ゲートウェイのセットアップが必要で、API の予算付きランナーは実際のキーを使った試験をしていません。</p>
-<pre><code class="language-mermaid">flowchart LR
-  train[Training tasks] --&gt; raw[Immutable observable experience]
-  raw --&gt; wiki[Persistent patterns and failed attempts]
-  wiki --&gt; propose[Propose one skill change]
-  propose --&gt; validate[Compare on validation tasks]
-  validate --&gt;|Improves| best[Update experiment's best skill]
-  validate --&gt;|Rejected| wiki
-  best --&gt; train
-  best --&gt; freeze[Freeze final selection]
-  freeze --&gt; test[Independent final test and transfer]
-  test --&gt; review[Review report and diff]
-  review --&gt; apply[Explicit apply or rollback]
-</code></pre>
+<svg xmlns="http://www.w3.org/2000/svg" class="manual-diagram" viewBox="0 0 384 997" width="384" height="997" role="img" aria-labelledby="skill-cycle-title" aria-describedby="skill-cycle-description">
+  <title id="skill-cycle-title">スキル改善のサイクル</title>
+  <desc id="skill-cycle-description">学習結果を記録して改善案を検証します。改善した案は暫定採用して学習に戻し、却下した案も記録します。最終案を固定し、独立した試験とレビューを経て適用するか元に戻します。</desc>
+  <g class="pele-edges" fill="none" stroke="var(--colorNeutralForeground2)" stroke-linecap="round">
+    <g class="pele-edge" data-id="L_train_raw_0">
+      <path d="M249.56,60L249.56,73C249.56,84 189.67,84 189.67,95L189.67,101"/>
+      <path class="pele-marker" d="M189.67,108L186.31,100L193.03,100Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_raw_wiki_0">
+      <path d="M189.67,156L189.67,197"/>
+      <path class="pele-marker" d="M189.67,204L186.31,196L193.03,196Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_wiki_propose_0">
+      <path d="M114.45,252L114.45,293"/>
+      <path class="pele-marker" d="M114.45,300L111.09,292L117.81,292Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_propose_validate_0">
+      <path d="M114.45,348C114.45,365.5 167.67,365.5 167.67,383L167.67,389"/>
+      <path class="pele-marker" d="M167.67,396L164.31,388L171.03,388Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_validate_best_0">
+      <path d="M189.67,444L189.67,510"/>
+      <path class="pele-marker" d="M189.67,517L186.31,509L193.03,509Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_validate_wiki_0">
+      <path d="M211.67,396L211.67,383C211.67,365.5 264.9,365.5 264.9,348L264.9,259"/>
+      <path class="pele-marker" d="M264.9,252L268.26,260L261.54,260Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_best_train_0">
+      <path d="M325.45,517L325.45,108C325.45,90.5 265.56,90.5 265.56,73L265.56,67"/>
+      <path class="pele-marker" d="M265.56,60L268.92,68L262.2,68Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_best_freeze_0">
+      <path d="M257.56,565L257.56,606"/>
+      <path class="pele-marker" d="M257.56,613L254.2,605L260.92,605Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_freeze_test_0">
+      <path d="M257.56,661L257.56,702"/>
+      <path class="pele-marker" d="M257.56,709L254.2,701L260.92,701Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_test_review_0">
+      <path d="M257.56,775L257.56,816"/>
+      <path class="pele-marker" d="M257.56,823L254.2,815L260.92,815Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_review_apply_0">
+      <path d="M257.56,871L257.56,912"/>
+      <path class="pele-marker" d="M257.56,919L254.2,911L260.92,911Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+  </g>
+  <g class="pele-edge-labels" font-size="14">
+    <g class="pele-edge-label" data-id="L_validate_best_0">
+      <rect x="171.67" y="466.5" width="36" height="21" rx="3" fill="var(--colorNeutralBackground1)"/>
+      <text x="189.67" y="481.9" text-anchor="middle">改善</text>
+    </g>
+    <g class="pele-edge-label" data-id="L_validate_wiki_0">
+      <rect x="246.9" y="313.5" width="36" height="21" rx="3" fill="var(--colorNeutralBackground1)"/>
+      <text x="264.9" y="328.9" text-anchor="middle">却下</text>
+    </g>
+  </g>
+  <g class="pele-nodes">
+    <g class="pele-node pele-shape-rect" data-id="train" transform="translate(257.56,36)">
+      <rect x="-50" y="-24" width="100" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">学習課題</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="raw" transform="translate(189.67,132)">
+      <rect x="-106" y="-24" width="212" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">観測結果を変更せず記録</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="wiki" transform="translate(189.67,228)">
+      <rect x="-107.78" y="-24" width="215.55" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">傾向と失敗を wiki に残す</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="propose" transform="translate(114.45,324)">
+      <rect x="-102.45" y="-24" width="204.9" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">スキルの変更を1件提案</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="validate" transform="translate(189.67,420)">
+      <rect x="-74" y="-24" width="148" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">検証課題で比較</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="best" transform="translate(257.56,541)">
+      <rect x="-98" y="-24" width="196" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">実験内の最良版を更新</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="freeze" transform="translate(257.56,637)">
+      <rect x="-66" y="-24" width="132" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">最終案を固定</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="test" transform="translate(257.56,742)">
+      <rect x="-114" y="-33" width="228" height="66" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" text-anchor="middle" xml:space="preserve">
+        <tspan x="0" y="-4.9">独立した最終試験と</tspan>
+        <tspan x="0" y="16.1">転移の確認</tspan>
+      </text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="review" transform="translate(257.56,847)">
+      <rect x="-98" y="-24" width="196" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">報告と差分をレビュー</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="apply" transform="translate(257.56,952)">
+      <rect x="-114" y="-33" width="228" height="66" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" text-anchor="middle" xml:space="preserve">
+        <tspan x="0" y="-4.9">明示的に適用するか</tspan>
+        <tspan x="0" y="16.1">取り消す</tspan>
+      </text>
+    </g>
+  </g>
+</svg>
 <h2 id="サイクル全体を実行する" class="fui-Subtitle1">サイクル全体を実行する</h2>
 <p><code>/wiki:evolve</code> を使うか、スキルの改善を実行するようエージェントに頼みます。事実情報のコーパス、学習用 wiki、raw ルート、対象のスキルは、それぞれ個別に指定します。作業用のスキルのコピーを使います。対象のディレクトリがなければスキルなしの状態から始まり、プロポーザーが新しくスキルを作ります。知識のページを書く前に、wiki のスキーマを読みます。</p>
 <p>プラグインのリポジトリから <code>eval/evolution/pilot/config.example.json</code> をコピーし、アダプターのパスと正確なモデル ID を書き換えます。ロールごとに専用のランナーとモデルを設定します。推論（inference）はタスクを実行し、メンテナー（maintainer）は経験を統合します。プロポーザー（proposer）はスキルを変更し、ジャッジ（judge）は回答を検証します。推論を始める前に、承認済みの実行予算を設定します。</p>

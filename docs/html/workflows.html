@@ -35,17 +35,99 @@
 </blockquote>
 <h2 id="ソースを取り込む" class="fui-Subtitle1">ソースを取り込む</h2>
 <p>新しいソースが届いたら、次の順序で取り込みます。各手順の結果を、次の手順で使います。</p>
-<pre><code class="language-mermaid">flowchart TD
-  src[&quot;place raw source in raw/&quot;] --&gt; reads[&quot;agent reads (chunk if large)&quot;]
-  reads --&gt; disc[&quot;discuss takeaways&quot;]
-  disc --&gt; survey[&quot;survey touched pages&quot;]
-  survey --&gt; summary[&quot;write source-summary page&quot;]
-  summary --&gt; update[&quot;surgical str_replace updates&quot;]
-  update --&gt; newp[&quot;create new pages (each linked)&quot;]
-  newp --&gt; index[&quot;update index.md&quot;]
-  index --&gt; graphref[&quot;refresh graph (if ontology present)&quot;]
-  graphref --&gt; logline[&quot;append one line to log.md&quot;]
-</code></pre>
+<svg xmlns="http://www.w3.org/2000/svg" class="manual-diagram" viewBox="0 0 256 990" width="256" height="990" role="img" aria-labelledby="ingest-flow-title" aria-describedby="ingest-flow-description">
+  <title id="ingest-flow-title">ソースを取り込む流れ</title>
+  <desc id="ingest-flow-description">raw に置いた原本を読み、要点と関連ページを確認します。要約と関連ページを書き、インデックスと必要に応じてグラフを更新して、ログに記録します。</desc>
+  <g class="pele-edges" fill="none" stroke="var(--colorNeutralForeground2)" stroke-linecap="round">
+    <g class="pele-edge" data-id="L_src_reads_0">
+      <path d="M127.79,60L127.79,101"/>
+      <path class="pele-marker" d="M127.79,108L124.43,100L131.15,100Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_reads_disc_0">
+      <path d="M127.79,156L127.79,197"/>
+      <path class="pele-marker" d="M127.79,204L124.43,196L131.15,196Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_disc_survey_0">
+      <path d="M127.79,252L127.79,293"/>
+      <path class="pele-marker" d="M127.79,300L124.43,292L131.15,292Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_survey_summary_0">
+      <path d="M127.79,348L127.79,389"/>
+      <path class="pele-marker" d="M127.79,396L124.43,388L131.15,388Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_summary_update_0">
+      <path d="M127.79,444L127.79,485"/>
+      <path class="pele-marker" d="M127.79,492L124.43,484L131.15,484Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_update_newp_0">
+      <path d="M127.79,558L127.79,599"/>
+      <path class="pele-marker" d="M127.79,606L124.43,598L131.15,598Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_newp_index_0">
+      <path d="M127.79,672L127.79,713"/>
+      <path class="pele-marker" d="M127.79,720L124.43,712L131.15,712Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_index_graphref_0">
+      <path d="M127.79,768L127.79,809"/>
+      <path class="pele-marker" d="M127.79,816L124.43,808L131.15,808Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_graphref_logline_0">
+      <path d="M127.79,882L127.79,923"/>
+      <path class="pele-marker" d="M127.79,930L124.43,922L131.15,922Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+  </g>
+  <g class="pele-nodes">
+    <g class="pele-node pele-shape-rect" data-id="src" transform="translate(127.79,36)">
+      <rect x="-85.56" y="-24" width="171.12" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">原本を raw/ に置く</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="reads" transform="translate(127.79,132)">
+      <rect x="-106" y="-24" width="212" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">読む（長い資料は分割）</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="disc" transform="translate(127.79,228)">
+      <rect x="-74" y="-24" width="148" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">要点を話し合う</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="survey" transform="translate(127.79,324)">
+      <rect x="-106" y="-24" width="212" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">関係するページを調べる</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="summary" transform="translate(127.79,420)">
+      <rect x="-114" y="-24" width="228" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">ソースの要約ページを書く</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="update" transform="translate(127.79,525)">
+      <rect x="-115.79" y="-33" width="231.58" height="66" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" text-anchor="middle" xml:space="preserve">
+        <tspan x="0" y="-4.9">str_replace で</tspan>
+        <tspan x="0" y="16.1">必要な箇所を更新</tspan>
+      </text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="newp" transform="translate(127.79,639)">
+      <rect x="-114" y="-33" width="228" height="66" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" text-anchor="middle" xml:space="preserve">
+        <tspan x="0" y="-4.9">新しいページを作る</tspan>
+        <tspan x="0" y="16.1">各ページにリンクを付ける</tspan>
+      </text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="index" transform="translate(127.79,744)">
+      <rect x="-76.68" y="-24" width="153.36" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">index.md を更新</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="graphref" transform="translate(127.79,849)">
+      <rect x="-114" y="-33" width="228" height="66" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" text-anchor="middle" xml:space="preserve">
+        <tspan x="0" y="-4.9">オントロジーがある場合</tspan>
+        <tspan x="0" y="16.1">グラフを更新</tspan>
+      </text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="logline" transform="translate(127.79,954)">
+      <rect x="-80.68" y="-24" width="161.36" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">log.md に1行追記</text>
+    </g>
+  </g>
+</svg>
 <ol>
 <li><strong>raw ソースを置きます。</strong> ファイルを <code>raw/</code> に置きます。ファイル名は内容が分かるものにし、元の拡張子を付けます。日本語の題名には、<code>インボイス制度の手引き-2023.pdf</code> のような日本語のファイル名を使えます。英字は小文字にしてハイフンでつなぎ、空白は使いません。Web ページは URL を渡せば <code>wiki_fetch.py</code> が本文を <code>.md</code> にして保存し、日本語でなければエージェントが訳して画像に補足を書きます。PDF は <code>.pdf</code>、文字起こしは <code>.md</code> か <code>.txt</code> にします。このスラッグが、ソースの要約ページのスラッグになります。</li>
 <li><strong>エージェントが読みます。</strong> 短いソースは一度に読みます。長いソース（約 30 ページを超える論文、書籍の章、数時間分の文字起こし）はセクションごとに分割して読み、wiki の作業でコンテキストウィンドウがあふれないようにします。</li>
@@ -60,19 +142,120 @@
 </ol>
 <h2 id="wiki-にクエリする" class="fui-Subtitle1">wiki にクエリする</h2>
 <p>目的は、ユーザーの質問に wiki をもとに出典つきで答えることと、残す価値のある回答をシンセシスのページとして wiki に保存することです。</p>
-<pre><code class="language-mermaid">flowchart TD
-  q[&quot;your question&quot;] --&gt; idx[&quot;read wiki/index.md&quot;]
-  idx --&gt; cand{&quot;good candidates?&quot;}
-  cand --&gt;|yes| readp[&quot;read candidate pages&quot;]
-  cand --&gt;|no| bm25[&quot;BM25 search fallback&quot;]
-  bm25 --&gt; readp
-  rel[&quot;relational question?&quot;] -.-&gt; gr[&quot;consult graph.sqlite&quot;]
-  gr -.-&gt; readp
-  readp --&gt; ans[&quot;synthesize cited answer&quot;]
-  ans --&gt; keep{&quot;worth keeping?&quot;}
-  keep --&gt;|yes| synth[&quot;save to wiki/synthesis&quot;]
-  keep --&gt;|no| done[&quot;done&quot;]
-</code></pre>
+<svg xmlns="http://www.w3.org/2000/svg" class="manual-diagram" viewBox="0 0 420 922" width="420" height="922" role="img" aria-labelledby="query-flow-title" aria-describedby="query-flow-description">
+  <title id="query-flow-title">wiki に質問して回答をまとめる流れ</title>
+  <desc id="query-flow-description">インデックスに適切な候補がなければ代わりに BM25 で検索し、関係を問う質問ではグラフも参照します。候補ページから出典付きの回答をまとめ、残す価値があれば保存します。</desc>
+  <g class="pele-edges" fill="none" stroke="var(--colorNeutralForeground2)" stroke-linecap="round">
+    <g class="pele-edge" data-id="L_q_idx_0">
+      <path d="M104.23,60L104.23,101"/>
+      <path class="pele-marker" d="M104.23,108L100.87,100L107.59,100Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_idx_cand_0">
+      <path d="M104.23,156L104.23,197"/>
+      <path class="pele-marker" d="M104.23,204L100.87,196L107.59,196Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_cand_readp_0">
+      <path d="M95.27,300.4C95.27,339.7 47.67,339.7 47.67,379L47.67,427C47.67,444.5 137.68,444.5 137.68,462L137.68,468"/>
+      <path class="pele-marker" d="M137.68,475L134.32,467L141.04,467Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_cand_bm25_0">
+      <path d="M113.19,300.4C113.19,313.45 160.79,313.45 160.79,326.5L160.79,372"/>
+      <path class="pele-marker" d="M160.79,379L157.43,371L164.15,371Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_bm25_readp_0">
+      <path d="M160.79,427L160.79,468"/>
+      <path class="pele-marker" d="M160.79,475L157.43,467L164.15,467Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_rel_gr_0">
+      <path d="M322.04,60L322.04,101" stroke-dasharray="3 4"/>
+      <path class="pele-marker" d="M322.04,108L318.68,100L325.4,100Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_gr_readp_0">
+      <path d="M322.04,156L322.04,427C322.04,444.5 197.68,444.5 197.68,462L197.68,468" stroke-dasharray="3 4"/>
+      <path class="pele-marker" d="M197.68,475L194.32,467L201.04,467Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_readp_ans_0">
+      <path d="M167.68,523L167.68,564"/>
+      <path class="pele-marker" d="M167.68,571L164.32,563L171.04,563Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_ans_keep_0">
+      <path d="M167.68,619L167.68,660"/>
+      <path class="pele-marker" d="M167.68,667L164.32,659L171.04,659Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_keep_synth_0">
+      <path d="M126.25,763.11L126.25,855"/>
+      <path class="pele-marker" d="M126.25,862L122.89,854L129.61,854Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_keep_done_0">
+      <path d="M186.24,777.4C186.24,793.45 293.37,793.45 293.37,809.5L293.37,855"/>
+      <path class="pele-marker" d="M293.37,862L290.01,854L296.73,854Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+  </g>
+  <g class="pele-edge-labels" font-size="14">
+    <g class="pele-edge-label" data-id="L_cand_readp_0">
+      <rect x="29.67" y="392.5" width="36" height="21" rx="3" fill="var(--colorNeutralBackground1)"/>
+      <text x="47.67" y="407.9" text-anchor="middle">はい</text>
+    </g>
+    <g class="pele-edge-label" data-id="L_cand_bm25_0">
+      <rect x="135.79" y="328.5" width="50" height="21" rx="3" fill="var(--colorNeutralBackground1)"/>
+      <text x="160.79" y="343.9" text-anchor="middle">いいえ</text>
+    </g>
+    <g class="pele-edge-label" data-id="L_keep_synth_0">
+      <rect x="108.25" y="811.5" width="36" height="21" rx="3" fill="var(--colorNeutralBackground1)"/>
+      <text x="126.25" y="826.9" text-anchor="middle">はい</text>
+    </g>
+    <g class="pele-edge-label" data-id="L_keep_done_0">
+      <rect x="268.37" y="811.5" width="50" height="21" rx="3" fill="var(--colorNeutralBackground1)"/>
+      <text x="293.37" y="826.9" text-anchor="middle">いいえ</text>
+    </g>
+  </g>
+  <g class="pele-nodes">
+    <g class="pele-node pele-shape-rect" data-id="q" transform="translate(104.23,36)">
+      <rect x="-34" y="-24" width="68" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">質問</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="idx" transform="translate(104.23,132)">
+      <rect x="-92.23" y="-24" width="184.46" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">wiki/index.md を読む</text>
+    </g>
+    <g class="pele-node pele-shape-diam" data-id="cand" transform="translate(104.23,255)">
+      <polygon points="0,-51 81.6,0 0,51 -81.6,0" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">有力な候補は？</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="readp" transform="translate(167.68,499)">
+      <rect x="-82" y="-24" width="164" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">候補ページを読む</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="bm25" transform="translate(160.79,403)">
+      <rect x="-65.12" y="-24" width="130.24" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">BM25 で代替検索</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="rel" transform="translate(322.04,36)">
+      <rect x="-74" y="-24" width="148" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">関係を問う質問</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="gr" transform="translate(322.04,132)">
+      <rect x="-85.58" y="-24" width="171.15" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">graph.sqlite を参照</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="ans" transform="translate(167.68,595)">
+      <rect x="-114" y="-24" width="228" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">出典付きの回答をまとめる</text>
+    </g>
+    <g class="pele-node pele-shape-diam" data-id="keep" transform="translate(167.68,728)">
+      <polygon points="0,-61 97.6,0 0,61 -97.6,0" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">残す価値があるか</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="synth" transform="translate(126.25,886)">
+      <rect x="-93.12" y="-24" width="186.24" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">wiki/synthesis に保存</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="done" transform="translate(293.37,886)">
+      <rect x="-34" y="-24" width="68" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">終了</text>
+    </g>
+  </g>
+</svg>
 <ol>
 <li>
 <p><strong>最初にインデックスを読みます。</strong> 必ず <code>wiki/index.md</code>（または該当する分割済みのインデックス）から始めます。ページごとに簡潔な要約が1行あれば、たいていはそれで候補を見つけられます。</p>
