@@ -8,7 +8,7 @@
 # ]
 # ///
 """
-wiki_youtube.py — YouTube の動画の字幕を、固定した yt-dlp で取り、raw を 1 回で作る（info-hive-dev の ADR-0027）。
+wiki_youtube.py — YouTube の動画の字幕を、固定した yt-dlp で取り、raw を保存する（info-hive-dev の ADR-0027）。
 
 /wiki:ingest に動画の URL を渡したときに使う。yt-dlp を Python のライブラリとして使い、字幕だけを取る
 （動画と音声は落とさない）。raw を書くのはこのスクリプトだけで、モデルは raw を直さない。字幕の聞き違いは、
@@ -26,8 +26,8 @@ YouTube から来た文字（字幕、題名、チャンネルの名前、チャ
             取って source_sha256 を出す。置いてある raw との関係も返す。
     write   --url <URL> --wiki <W> --raw-root <R> --slug <S> --expect-sha256 <H> [--track T] [--new-version]
             [--json]
-            選んだトラックの json3 を取り直し、ハッシュが H と同じときだけ raw を重ねて書かない形で置いて、
-            読み取り専用にする。上書きの手段は持たない。
+            選んだトラックの json3 を取り直し、ハッシュが H と同じときだけ raw を置く。
+            既存の要約が記録した版とバイト単位で一致すれば、欠落・改変した raw を復旧できる。
     verify  --wiki <W> --raw-root <R> (--slug <S> | --raw-path <P>) [--page <相対パス>=<ファイル> ...] [--json]
             用意したページ（--page。wiki のページに重ねて読む）と wiki のページを、raw と照らす。定義と印の対応、
             根拠の場所、confidence の計算を確かめ、「raw にない語」を挙げる。ネットにつながない。
@@ -45,6 +45,7 @@ import argparse
 import hashlib
 import json
 import os
+import stat
 import sys
 import time
 import urllib.parse
@@ -57,7 +58,7 @@ import wiki_captions as wc  # noqa: E402
 import wiki_initialized  # noqa: E402
 import wiki_youtube_url  # noqa: E402
 from wiki_fsguard import Refused, WriteGuard, external_raw_guard  # noqa: E402
-from wiki_pages import absolute_user_path, resolve_raw  # noqa: E402
+from wiki_pages import absolute_user_path, read_user_file, ref_values, resolve_raw  # noqa: E402
 from wiki_raw import within  # noqa: E402
 from wiki_raw_roots import read_raw_roots, record_raw_root  # noqa: E402
 from wiki_text import localize_argparse, nfc  # noqa: E402
@@ -387,8 +388,38 @@ def existing_raws(raw_root: Path, video_id: str, guard: WriteGuard) -> tuple[lis
     return found, unreadable, warnings
 
 
+def recovery_for(wiki: Path, guard: WriteGuard, target: Path, video_id: str,
+                 rendered_sha: str, current_sha: str | None) -> dict | None:
+    """同じスラッグの要約が指す、完全に再現できる版だけを復旧候補とする。"""
+    summary = wiki / "sources" / target.name
+    try:
+        meta = wc.page_meta(read_user_file(summary, wiki))
+    except (OSError, ValueError):
+        return None
+    refs, hashes = ref_values(meta.get("raw")), ref_values(meta.get("raw_sha256"))
+    if (meta.get("type") != "source" or meta.get("video_id") != video_id
+            or len(refs) != 1 or len(hashes) != 1 or len(hashes[0]) != 64
+            or any(c not in "0123456789abcdefABCDEF" for c in hashes[0])):
+        return None
+    expected = hashes[0].lower()
+    absolute = absolute_user_path(target)
+    if (Path(refs[0]).as_posix() not in (absolute.as_posix(), wc.raw_label(target, wiki))
+            or expected == current_sha):
+        return None
+    historical, _ = read_raw_roots(wiki)
+    checked, = resolve_raw(meta, summary, wiki, raw_roots=[guard.root], recorded_raw_roots=historical)
+    if checked.state == "resolved" and current_sha is None:
+        return None
+    recoverable = (checked.state == "missing" and expected == rendered_sha
+                   and any(Path(candidate).as_posix() == absolute.as_posix() for candidate in checked.candidates))
+    return {"state": "recoverable" if recoverable else "raw_mismatch",
+            "reason": "missing" if current_sha is None else "modified",
+            "raw_path": target.as_posix(), "raw_sha256": expected,
+            "summary": summary.relative_to(wiki).as_posix()}
+
+
 def relations(wiki: Path, raw_root: Path, video_id: str, sha: str | None, slug: str | None,
-              *, guard: WriteGuard | None = None) -> dict:
+              *, guard: WriteGuard | None = None, rendered_sha: str | None = None) -> dict:
     if guard is None:
         try:
             guard = WriteGuard(raw_root)
@@ -425,6 +456,17 @@ def relations(wiki: Path, raw_root: Path, video_id: str, sha: str | None, slug: 
                 out["slug_state"] = "same" if sha and mine["sha"] == sha else "different"
         elif out["slug_state"] is None:
             out["slug_state"] = "slug_taken" if os.path.lexists(wiki / "sources" / f"{slug}.md") else "free"
+        if rendered_sha is not None:
+            if same:
+                original = same[0]
+                out["recovery"] = recovery_for(wiki, guard, original["path"], video_id, rendered_sha,
+                                               original["raw_sha256"])
+            elif info is None and os.path.lexists(wiki / "sources" / target.name):
+                try:
+                    if guard.file_info(target) is None:
+                        out["recovery"] = recovery_for(wiki, guard, target, video_id, rendered_sha, None)
+                except Refused:
+                    pass
     out["_same"] = same
     out["_different"] = [r for r in found if not (sha and r["sha"] == sha)]
     return out
@@ -452,6 +494,47 @@ def publish(guard: WriteGuard, target: Path, data: bytes) -> bool:
             if not WINDOWS or attempt == 50:
                 raise
             time.sleep(0.02)
+
+
+def restore_raw(wiki: Path, guard: WriteGuard, recovery: dict, video_id: str, data: bytes,
+                original_sha: str | None) -> str:
+    """原本と要約を公開直前に照合し、同じ raw の復旧を直列化する。"""
+    target = Path(recovery["raw_path"])
+    expected = recovery["raw_sha256"]
+    with guard.hold_lock(guard.root / ".wiki-youtube-restore.lock", timeout=5):
+        current = guard.read_bytes(target)
+        current_sha = hashlib.sha256(current).hexdigest() if current is not None else None
+        if current_sha == expected:
+            return "same"
+        if current_sha != original_sha:
+            raise Fail("復旧前に raw が変わったので、inspect からやり直す", 3, {"status": "changed"})
+        original = guard.file_info(target)
+        made_writable = False
+
+        def unchanged():
+            nonlocal made_writable
+            actual = guard.file_info(target)
+            content = guard.read_bytes(target)
+            actual_sha = hashlib.sha256(content).hexdigest() if content is not None else None
+            if (actual_sha != original_sha or (original is None) != (actual is None)
+                    or (original is not None and not os.path.samestat(original, actual))
+                    or recovery_for(wiki, guard, target, video_id, expected, actual_sha) != recovery):
+                raise Fail("復旧前に raw か要約が変わったので、inspect からやり直す", 3, {"status": "changed"})
+            # Windows は読み取り専用のファイルを os.replace で置き換えられない。
+            if WINDOWS and actual is not None and not actual.st_mode & stat.S_IWRITE:
+                os.chmod(target, stat.S_IMODE(actual.st_mode) | stat.S_IWRITE)
+                made_writable = True
+
+        try:
+            guard.write_bytes(target, data, replace=original is not None,
+                              prefix=".wiki-youtube-", before_publish=unchanged)
+            guard.make_read_only(target)
+        finally:
+            if made_writable:
+                actual = guard.file_info(target)
+                if actual is not None and os.path.samestat(original, actual):
+                    guard.make_read_only(target)
+        return "restored"
 
 
 def finish_raw(wiki: Path, guard: WriteGuard, path: Path, sha: str) -> dict:
@@ -547,7 +630,8 @@ def cmd_inspect(args) -> int:
     if result["track"] is None:
         result["status"] = "track_undecided"
         return emit(args, result, 3)
-    rel = relations(wiki, raw_root, result["video_id"], result["source_sha256"], args.slug)
+    raw_sha = hashlib.sha256(result["_raw"].encode("utf-8")).hexdigest()
+    rel = relations(wiki, raw_root, result["video_id"], result["source_sha256"], args.slug, rendered_sha=raw_sha)
     result.update({k: v for k, v in rel.items() if not k.startswith("_")})
     result["status"] = "ready"
     return emit(args, result, 0)
@@ -568,36 +652,48 @@ def cmd_write(args) -> int:
         result["status"] = "changed"
         result["message"] = "inspect のあとに字幕が変わったので書かない。inspect からやり直す"
         return emit(args, result, 3)
-    rel = relations(wiki, raw_root, result["video_id"], result["source_sha256"], args.slug, guard=guard)
+    data = result["_raw"].encode("utf-8")
+    raw_sha = hashlib.sha256(data).hexdigest()
+    rel = relations(wiki, raw_root, result["video_id"], result["source_sha256"], args.slug, guard=guard,
+                    rendered_sha=raw_sha)
     result.update({k: v for k, v in rel.items() if not k.startswith("_")})
     same = rel["_same"][0] if rel["_same"] else None
-    if same is None and rel["slug_state"] == "different":
-        result["status"] = "different"
-        result["message"] = ("このスラッグには、同じ動画の字幕の違う raw がある。別版のスラッグ（<スラッグ>-<YYYYMMDD>）で"
-                             "書くと利用者が決めたら、そのスラッグと --new-version を付けて書く")
+    recovery = rel.get("recovery")
+    if recovery is not None and recovery["state"] == "raw_mismatch":
+        result["status"] = "raw_mismatch"
+        result["message"] = "既存の要約に記録された raw の版を復旧できない"
         return emit(args, result, 3)
-    if same is None and rel["slug_state"] != "free":
-        result["status"] = "slug_taken"
-        return emit(args, result, 3)
-    if same is None and rel["_different"] and not args.new_version:
-        result["status"] = "different"
-        result["message"] = ("同じ動画の、字幕の違う raw がある。別版のスラッグ（<スラッグ>-<YYYYMMDD>）で書くと利用者が"
-                             "決めたら、--new-version を付けて書く")
-        return emit(args, result, 3)
+    if recovery is None and same is None:
+        if rel["slug_state"] == "different":
+            result["status"] = "different"
+            result["message"] = ("このスラッグには、同じ動画の字幕の違う raw がある。別版のスラッグ（<スラッグ>-<YYYYMMDD>）で"
+                                 "書くと利用者が決めたら、そのスラッグと --new-version を付けて書く")
+            return emit(args, result, 3)
+        if rel["slug_state"] != "free":
+            result["status"] = "slug_taken"
+            return emit(args, result, 3)
+        if rel["_different"] and not args.new_version:
+            result["status"] = "different"
+            result["message"] = ("同じ動画の、字幕の違う raw がある。別版のスラッグ（<スラッグ>-<YYYYMMDD>）で書くと利用者が"
+                                 "決めたら、--new-version を付けて書く")
+            return emit(args, result, 3)
     try:
         record_raw_root(wiki, guard.root, writer="wiki_youtube")
     except (OSError, ValueError, RuntimeError) as exc:
         raise Fail(f"raw の根を記録できない: {exc}") from exc
     try:
-        if same is not None:
+        if recovery is not None:
+            status = restore_raw(wiki, guard, recovery, result["video_id"], data,
+                                 same["raw_sha256"] if same is not None else None)
+            result.update(finish_raw(wiki, guard, Path(recovery["raw_path"]), raw_sha), status=status)
+        elif same is not None:
             result.update(finish_raw(wiki, guard, same["path"], same["raw_sha256"]), status="same")
         else:
-            data = result["_raw"].encode("utf-8")
             path = raw_root / f"{args.slug}.md"
             if not publish(guard, path, data):
                 result["status"] = "slug_taken"
                 return emit(args, result, 3)
-            result.update(finish_raw(wiki, guard, path, hashlib.sha256(data).hexdigest()), status="created")
+            result.update(finish_raw(wiki, guard, path, raw_sha), status="created")
     except (OSError, ValueError) as exc:
         raise Fail(f"raw を保存できない（{exc}）") from exc
     return emit(args, result, 0)
@@ -684,7 +780,7 @@ def cmd_define(args) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = localize_argparse(argparse.ArgumentParser(
-        description="YouTube の動画の字幕を、固定した yt-dlp で取り、raw を 1 回で作る（ADR-0027）"))
+        description="YouTube の動画の字幕を、固定した yt-dlp で取り、raw を保存する（ADR-0027）"))
     sub = parser.add_subparsers(dest="command", required=True)
 
     def common(p, slug_required: bool | None):
@@ -698,7 +794,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--url", required=True)
     p.add_argument("--track")
     common(p, False)
-    p = localize_argparse(sub.add_parser("write", help="raw を重ねて書かない形で置き、読み取り専用にする"))
+    p = localize_argparse(sub.add_parser("write", help="raw の新規保存または復旧をし、読み取り専用にする"))
     p.add_argument("--url", required=True)
     p.add_argument("--track")
     p.add_argument("--expect-sha256", required=True)
