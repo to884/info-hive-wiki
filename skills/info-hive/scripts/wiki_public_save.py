@@ -52,12 +52,12 @@ def register_dependency(guard, plan, name):
     return {"state": "registered", "path": name}
 
 
-def page_save_format(guard, view, operation_id, capability):
+def page_save_format(guard, root, operation_id, capability, *, files=None):
     from wiki_semantic_format import detect
     from wiki_semantic_model import ModelError
 
     try:
-        version = detect(WriteGuard(view.root, strict_root=True))
+        version = detect(WriteGuard(root, strict_root=True), files=files)
     except ModelError as error:
         raise publish.Conflict(f"意味保存形式の通常保存を開始できません: {error}") from error
     if version == 2:
@@ -66,11 +66,44 @@ def page_save_format(guard, view, operation_id, capability):
     return version
 
 
+def check_admission_format(guard, area, plan_id, capability):
+    # 形式を変える日誌の確定は保留ロックの内側で行う。既存の日誌は回復で進むため、
+    # ポインターより先に読み、打ち切り時に残る基準と公開されうる候補を照合する。
+    journal = publish.read_publication_journal(guard, area)
+    current = publish.current(guard, area)
+    if journal is None:
+        if current is None:
+            raise publish.PublicationError("公開中の版がありません")
+        versions = (current,)
+    else:
+        versions = (journal["previous"], journal["release_id"])
+        if current not in versions:
+            raise publish.PublicationError("日誌の前後どちらとも公開版が一致しません")
+    for release_id in versions:
+        if release_id is None:
+            continue
+        path = area / "releases" / release_id
+        staging_id = None
+        if journal and release_id == journal["release_id"] and guard.directory_info(path) is None:
+            staging_id = journal["stage"]
+            stage = area / "staging" / staging_id
+            if (current is not None and current == journal["previous"] and guard.directory_info(stage) is None
+                    and any(guard.directory_info(area / "quarantine" / name) is not None
+                            for name in (release_id, f"{release_id}-staging"))
+                    and guard.directory_info(path) is None
+                    and publish.receipt(guard, area, journal["plan_id"]) is None):
+                # 打ち切りの隔離まで済んだ候補は公開できない。日誌の後始末は既存の回復に任せる。
+                continue
+            path = stage
+        files = publish.manifest(guard, area, release_id, staging_id=staging_id)["files"]
+        page_save_format(guard, path / "wiki", plan_id, capability, files=files)
+
+
 def public_preview(work, plan, guard, *, capability=None):
     drafts, checksum = live.snapshot(work, plan)
     base = base_view(guard, plan)
     live.protect_drafts(guard, plan, drafts, view=base)
-    page_save_format(guard, base, plan["plan_id"], capability)
+    page_save_format(guard, base.root, plan["plan_id"], capability)
     changes, _ = live.calculate_changes(WriteGuard(base.root), plan, drafts, apply=True)
     return {"plan_sha256": checksum, "diff": live.diff_text(changes), "release_id": base.release_id}
 
@@ -323,7 +356,7 @@ class PagesOperation:
             raise publish.PublicationError("公開中の版がありません")
         files = snapshot_files(active)
         live.protect_drafts(guard, plan, drafts, view=active)
-        version = page_save_format(guard, active, record["plan_id"], self.capability)
+        version = page_save_format(guard, active.root, record["plan_id"], self.capability)
         verify_basis(plan, drafts, base, active, files, semantic_format=version)
         verify_new_slugs(drafts, files)
         changes, logs = live.calculate_changes(WriteGuard(active.root), plan, drafts, apply=True)
@@ -445,7 +478,9 @@ def queue_save(directory, expected, *, timeout=180, checkpoint=lambda _: None, c
                 record = record_for_retry(guard, plan_id, expected)
                 new = record is None
                 if new:
-                    publish.check_publication_writer(guard, guard.root / publish.AREA)
+                    area = guard.root / publish.AREA
+                    publish.check_publication_writer(guard, area)
+                    publish.retry_publication_read(lambda: check_admission_format(guard, area, plan_id, capability))
                     record = freeze(work, plan, guard, expected)
             if new:
                 checkpoint("save_queued")

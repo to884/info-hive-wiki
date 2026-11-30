@@ -139,9 +139,11 @@ def current(guard, area):
     raise PublicationError("公開版を読み取れません")
 
 
-def manifest(guard, area, release_id):
-    release = area / "releases" / checked(release_id)
-    data = read(guard, release / "manifest.json")
+def manifest(guard, area, release_id, *, staging_id=None):
+    release_id = checked(release_id)
+    directory = (area / "releases" / release_id if staging_id is None
+                 else area / "staging" / checked(staging_id, PLAN_ID))
+    data = read(guard, directory / "manifest.json")
     if digest(data) != release_id:
         raise PublicationError("公開マニフェストの指紋が一致しません")
     value = json.loads(data)
