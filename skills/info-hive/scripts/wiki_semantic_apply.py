@@ -77,19 +77,34 @@ def _freeze_all(values):
     return tuple(sorted(frozen, key=lambda f: f.definition_snapshot_id))
 
 
-def _plan(guard, base, operation_id, frozen):
-    """基準公開版の固定入力から、決定的に移行計画と意味スナップショットを作る。書込みはしない。"""
-    files = save.snapshot_files(base)
+def _check_migration_paths(files):
     unknown = sorted(name for name in files if (name.startswith(SEMANTIC_DIR) and name not in SOURCES.values())
                      or name.startswith(CHANGEABLE_PREFIXES[1]))
     if unknown:
         raise ModelError(f"移行元に未対応の意味ファイルがあります: {unknown[0]}")
+
+
+def _live_preview(guard, operation_id, fingerprint):
+    return migrate.preview_legacy(guard.root / "ontology/ossie", operation_id=operation_id,
+                                 basis={"mode": "live", "live_base_sha256": fingerprint})
+
+
+def _published_preview(base, operation_id, files):
     preview = migrate.preview_legacy(base.root / "ontology/ossie", operation_id=operation_id,
                                      basis={"mode": "publication", "release_id": base.release_id})
     report = preview.report
     if report["sources"].keys() != SOURCES.keys() or any(
             files.get(SOURCES[key]) != checksum for key, checksum in report["sources"].items()):
         raise ModelError("プレビューが読んだ入力と基準公開版のマニフェストの指紋が一致しません")
+    return preview
+
+
+def _plan(guard, base, operation_id, frozen):
+    """基準公開版の固定入力から、決定的に移行計画と意味スナップショットを作る。書込みはしない。"""
+    files = save.snapshot_files(base)
+    _check_migration_paths(files)
+    preview = _published_preview(base, operation_id, files)
+    report = preview.report
     value = preview.value
     if frozen:
         manifest = value.manifest
@@ -137,6 +152,55 @@ def commit_gate(transition, guard):
         yield lambda: _unfinished_locked(guard, transition.operation_id)
 
 
+def _preview_live_basis(guard):
+    area = guard.root / publish.AREA
+    if any(guard.file_info(area / name) is not None
+           for name in (publish.LIVE_OWNER, publish.LIVE_JOURNAL, publish.LIVE_TRANSACTION)):
+        raise publish.Conflict("ライブの保存処理が未完了です。完了または復旧してから試算してください")
+    return publish.fingerprint_live(guard)
+
+
+def preview_migration(wiki, operation_id):
+    """現行の基準から、適用用の承認を生成せずに移行を試算する。"""
+    publish.checked(operation_id, publish.PLAN_ID)
+    guard = live.wiki_guard(wiki)
+    base = publish.resolve_publication(guard.root)
+    release_id = base.release_id if base else None
+    fingerprint = _preview_live_basis(guard) if base is None else None
+    source = WriteGuard(base.root, strict_root=True) if base else guard
+    result = {"applicable": False, "release_id": release_id, "live_base_sha256": fingerprint,
+              "plan_id": operation_id, "report": None}
+    if detect(source) == 2:
+        store.read_bundle(source.root / SEMANTIC_DIR)
+        result.update(state="already_format2")
+    else:
+        if base:
+            files = save.snapshot_files(base)
+        else:
+            files = {path.relative_to(guard.root).as_posix()
+                     for directory in (SEMANTIC_DIR, CHANGEABLE_PREFIXES[1])
+                     for path, info in guard.tree_entries(guard.root / directory)
+                     if not stat.S_ISDIR(info.st_mode)}
+            if guard.file_info(guard.root / CATALOG) is not None:
+                files.add(CATALOG)
+        _check_migration_paths(files)
+        missing = [name for name in SOURCES.values() if name not in files]
+        if len(missing) == len(SOURCES):
+            result.update(state="legacy_bundle_missing")
+        else:
+            if missing:
+                raise ModelError("旧 Ossie バンドルのファイルが不足しています: " + "、".join(missing))
+            preview = (_published_preview(base, operation_id, files) if base
+                       else _live_preview(guard, operation_id, fingerprint))
+            result.update(state="preview_only", report=preview.report)
+    if base is None and _preview_live_basis(guard) != fingerprint:
+        raise publish.Conflict("プレビュー中にライブの基準が変わりました。読み直してください")
+    tip = publish.resolve_publication(guard.root)
+    if tip != base:
+        raise publish.Conflict("プレビュー中に読み取る公開版が変わりました。読み直してください")
+    return result
+
+
 def prepare_migration(wiki, operation_id, *, definitions=(), capability=None):
     """移行の候補と承認用の指紋を返す。wiki と公開状態は変更しない。"""
     publish.checked(operation_id, publish.PLAN_ID)
@@ -144,8 +208,7 @@ def prepare_migration(wiki, operation_id, *, definitions=(), capability=None):
     frozen = _freeze_all(definitions)
     base = publish.resolve_publication(guard.root)
     if base is None:
-        preview = migrate.preview_legacy(guard.root / "ontology/ossie", operation_id=operation_id,
-                                         basis={"mode": "live", "live_base_sha256": publish.capture_live_base(guard.root)})
+        preview = _live_preview(guard, operation_id, publish.capture_live_base(guard.root))
         return {"state": "preview_only", "applicable": False, "reason": "publication_required",
                 "plan_id": operation_id, "report": preview.report}
     plan, _, _ = _plan(guard, base, operation_id, frozen)
