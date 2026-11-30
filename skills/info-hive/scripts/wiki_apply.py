@@ -1134,6 +1134,9 @@ def main(argv=None):
     view = sub.add_parser("view", help="読み取る wiki と公開版を特定する")
     view.add_argument("--wiki", required=True, type=Path)
     view.add_argument("--release-id")
+    semantic_preview = sub.add_parser("preview-semantic-migration", help="形式2への移行を試算する")
+    semantic_preview.add_argument("--wiki", type=Path, required=True)
+    semantic_preview.add_argument("--operation-id", required=True, help="32桁の小文字16進数")
     apply = sub.add_parser("apply", help="承認済みの計画を公開する")
     apply.add_argument("--wiki", type=Path, required=True)
     apply.add_argument("--source", type=Path, required=True)
@@ -1179,7 +1182,10 @@ def main(argv=None):
             root = require(args.wiki).resolve()
             print(json.dumps(view_info(root, args.release_id), ensure_ascii=False))
             return 0
-        if args.cmd == "init-restore-ledger":
+        if args.cmd == "preview-semantic-migration":
+            from wiki_semantic_apply import preview_migration
+            result = preview_migration(args.wiki, args.operation_id)
+        elif args.cmd == "init-restore-ledger":
             from wiki_restore import enroll
             result = enroll(args.wiki, args.ledger, raw_root=args.raw_root)
         elif args.cmd == "reconcile-restore":
