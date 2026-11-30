@@ -52,16 +52,98 @@
 <p><strong>コンテンツの移行は不要</strong></p>
 <p>ページと frontmatter の形式は変わっていません。古い <code>embeddings.jsonl</code> キャッシュは無視されるので、削除してかまいません。<code>/wiki:upgrade</code> が <code>embeddings.sqlite</code> をローカルに作り、現在あるすべてのセクションを同期します。</p>
 </blockquote>
-<pre><code class="language-mermaid">flowchart TD
-  pull[&quot;v3.0.0 を pull&quot;] --&gt; run[&quot;/wiki:upgrade を実行&quot;]
-  run --&gt; files[&quot;何度実行しても同じ結果になるファイル操作&quot;]
-  files --&gt; runtime[&quot;バージョン固定の実行環境とモデルをインストール&quot;]
-  runtime --&gt; embed[&quot;すべてのセクションを同期&quot;]
-  embed --&gt; schema[&quot;ローカル検索用の SCHEMA マーカーを提案&quot;]
-  schema --&gt; approve[&quot;ユーザーが承認&quot;]
-  approve --&gt; ready[&quot;v3 の準備完了&quot;]
-  pages[&quot;既存のページ&quot;] -.-&gt; unchanged[&quot;変更なし: コンテンツの移行は不要&quot;]
-</code></pre>
+<svg xmlns="http://www.w3.org/2000/svg" class="manual-diagram" viewBox="0 0 491 816" width="491" height="816" role="img" aria-labelledby="upgrade-flow-title" aria-describedby="upgrade-flow-description">
+  <title id="upgrade-flow-title">v3 へのアップグレード手順</title>
+  <desc id="upgrade-flow-description">アップグレードで必要なファイルと実行環境を用意し、セクションを同期します。SCHEMA の変更はユーザーが承認します。既存ページの移行は不要です。</desc>
+  <g class="pele-edges" fill="none" stroke="var(--colorNeutralForeground2)" stroke-linecap="round">
+    <g class="pele-edge" data-id="L_pull_run_0">
+      <path d="M126,60L126,110"/>
+      <path class="pele-marker" d="M126,117L122.64,109L129.36,109Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_run_files_0">
+      <path d="M126,165L126,215"/>
+      <path class="pele-marker" d="M126,222L122.64,214L129.36,214Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_files_runtime_0">
+      <path d="M126,288L126,329"/>
+      <path class="pele-marker" d="M126,336L122.64,328L129.36,328Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_runtime_embed_0">
+      <path d="M126,402L126,443"/>
+      <path class="pele-marker" d="M126,450L122.64,442L129.36,442Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_embed_schema_0">
+      <path d="M126,498L126,539"/>
+      <path class="pele-marker" d="M126,546L122.64,538L129.36,538Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_schema_approve_0">
+      <path d="M126,612L126,653"/>
+      <path class="pele-marker" d="M126,660L122.64,652L129.36,652Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_approve_ready_0">
+      <path d="M126,708L126,749"/>
+      <path class="pele-marker" d="M126,756L122.64,748L129.36,748Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_pages_unchanged_0">
+      <path d="M367.8,60L367.8,101" stroke-dasharray="3 4"/>
+      <path class="pele-marker" d="M367.8,108L364.44,100L371.16,100Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+  </g>
+  <g class="pele-nodes">
+    <g class="pele-node pele-shape-rect" data-id="pull" transform="translate(126,36)">
+      <rect x="-64.69" y="-24" width="129.38" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">v3.0.0 を pull</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="run" transform="translate(126,141)">
+      <rect x="-91.35" y="-24" width="182.7" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">/wiki:upgrade を実行</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="files" transform="translate(126,255)">
+      <rect x="-114" y="-33" width="228" height="66" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" text-anchor="middle" xml:space="preserve">
+        <tspan x="0" y="-4.9">何度実行しても同じ結果に</tspan>
+        <tspan x="0" y="16.1">なるファイル操作</tspan>
+      </text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="runtime" transform="translate(126,369)">
+      <rect x="-114" y="-33" width="228" height="66" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" text-anchor="middle" xml:space="preserve">
+        <tspan x="0" y="-4.9">バージョン固定の実行環境</tspan>
+        <tspan x="0" y="16.1">とモデルをインストール</tspan>
+      </text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="embed" transform="translate(126,474)">
+      <rect x="-114" y="-24" width="228" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">すべてのセクションを同期</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="schema" transform="translate(126,579)">
+      <rect x="-110.45" y="-33" width="220.9" height="66" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" text-anchor="middle" xml:space="preserve">
+        <tspan x="0" y="-4.9">ローカル検索用の</tspan>
+        <tspan x="0" y="16.1">SCHEMA マーカーを提案</tspan>
+      </text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="approve" transform="translate(126,684)">
+      <rect x="-74" y="-24" width="148" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">ユーザーが承認</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="ready" transform="translate(126,780)">
+      <rect x="-68.67" y="-24" width="137.34" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">v3 の準備完了</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="pages" transform="translate(367.8,36)">
+      <rect x="-66" y="-24" width="132" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">既存のページ</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="unchanged" transform="translate(367.8,141)">
+      <rect x="-110.45" y="-33" width="220.9" height="66" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" text-anchor="middle" xml:space="preserve">
+        <tspan x="0" y="-4.9">既存コンテンツは変更なし</tspan>
+        <tspan x="0" y="16.1">移行は不要</tspan>
+      </text>
+    </g>
+  </g>
+</svg>
 <h2 id="メジャーバージョンを上げた理由" class="fui-Subtitle1">メジャーバージョンを上げた理由</h2>
 <p>既定のセクション検索は、プロバイダーを設定しない限り語彙ベースのままだったが、ローカルのモデルと sqlite-vec のインデックスを初期化するようになりました。データはローカルの外に出なくなり、プロバイダー用の古い環境変数と承認フラグは削除されました。<code>python wiki_search.py &quot;&lt;query&gt;&quot; --no-embed</code> で直接実行すれば、依存パッケージを使わない BM25 を引き続き使えます。</p>
 <h2 id="アップグレードの手順-1" class="fui-Subtitle1">アップグレードの手順</h2>

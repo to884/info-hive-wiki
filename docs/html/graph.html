@@ -34,19 +34,108 @@
 <p>グラフ層はオプトイン方式です。<code>wiki/graph/ontology.yaml</code> がなければ、その wiki はグラフ層を導入する前の状態です。extract、lint、query のスクリプトは、どれも何も書き出さずに終了コード 1 で止まります。オントロジーのファイルをでっち上げてはなりません。先にグラフ層を初期化する（<a href="commands.html#wikigraph" class="fui-Link" data-inline=""><code>/wiki:graph</code></a> または <a href="commands.html#wikiinit" class="fui-Link" data-inline=""><code>/wiki:init</code></a> を使う）か、グラフ層なしで進めます。</p>
 </blockquote>
 <p>正本は Markdown のページです。次の図にある生成物は、いつでも削除して作り直せます。</p>
-<pre><code class="language-mermaid">flowchart LR
-  md[&quot;markdown pages + frontmatter + wikilinks&quot;] --&gt; lintg[&quot;wiki_graph_lint.py&quot;]
-  md --&gt; extract[&quot;wiki_graph_extract.py&quot;]
-  lintg -. validates .-&gt; extract
-  extract --&gt; nodes[&quot;nodes.jsonl&quot;]
-  extract --&gt; edges[&quot;edges.jsonl&quot;]
-  extract --&gt; sqlite[&quot;graph.sqlite&quot;]
-  extract --&gt; graphml[&quot;graph.graphml&quot;]
-  nodes --&gt; queryg[&quot;wiki_graph_query.py&quot;]
-  edges --&gt; queryg
-  sqlite --&gt; queryg
-  queryg --&gt; out[&quot;neighbors / edges / path / facts&quot;]
-</code></pre>
+<figure class="manual-diagram-scroll" tabindex="0" aria-label="グラフの抽出と検索の図">
+<svg xmlns="http://www.w3.org/2000/svg" class="manual-diagram" viewBox="0 0 576 553" width="576" height="553" role="img" aria-labelledby="graph-pipeline-title" aria-describedby="graph-pipeline-description">
+  <title id="graph-pipeline-title">グラフの抽出と検索</title>
+  <desc id="graph-pipeline-description">Markdown のページを検査して、ノード、エッジ、SQLite、GraphML を書き出します。グラフ検索はノード、エッジ、SQLite を読み、隣接ノード、エッジ、経路、事実を返します。</desc>
+  <g class="pele-edges" fill="none" stroke="var(--colorNeutralForeground2)" stroke-linecap="round">
+    <g class="pele-edge" data-id="L_md_lintg_0">
+      <path d="M226.95,78L226.95,107"/>
+      <path class="pele-marker" d="M226.95,114L223.59,106L230.31,106Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_md_extract_0">
+      <path d="M326.53,78L326.53,216"/>
+      <path class="pele-marker" d="M326.53,223L323.17,215L329.89,215Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_lintg_extract_0">
+      <path d="M226.95,162L226.95,216" stroke-dasharray="3 4"/>
+      <path class="pele-marker" d="M226.95,223L223.59,215L230.31,215Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_extract_nodes_0">
+      <path d="M212.39,271C212.39,282.5 70.46,282.5 70.46,294L70.46,300"/>
+      <path class="pele-marker" d="M70.46,307L67.1,299L73.82,299Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_extract_edges_0">
+      <path d="M228.39,271C228.39,282.5 207.39,282.5 207.39,294L207.39,300"/>
+      <path class="pele-marker" d="M207.39,307L204.03,299L210.75,299Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_extract_sqlite_0">
+      <path d="M324.65,271C324.65,282.5 345.21,282.5 345.21,294L345.21,300"/>
+      <path class="pele-marker" d="M345.21,307L341.85,299L348.57,299Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_extract_graphml_0">
+      <path d="M340.65,271C340.65,282.5 494.14,282.5 494.14,294L494.14,300"/>
+      <path class="pele-marker" d="M494.14,307L490.78,299L497.5,299Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_nodes_queryg_0">
+      <path d="M70.46,355C70.46,366.5 158.26,366.5 158.26,378L158.26,384"/>
+      <path class="pele-marker" d="M158.26,391L154.9,383L161.62,383Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_edges_queryg_0">
+      <path d="M207.39,355L207.39,384"/>
+      <path class="pele-marker" d="M207.39,391L204.03,383L210.75,383Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_sqlite_queryg_0">
+      <path d="M345.21,355C345.21,366.5 236.98,366.5 236.98,378L236.98,384"/>
+      <path class="pele-marker" d="M236.98,391L233.62,383L240.34,383Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_queryg_out_0">
+      <path d="M197.62,439L197.62,468"/>
+      <path class="pele-marker" d="M197.62,475L194.26,467L200.98,467Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+  </g>
+  <g class="pele-edge-labels" font-size="14">
+    <g class="pele-edge-label" data-id="L_lintg_extract_0">
+      <rect x="208.95" y="178.5" width="36" height="21" rx="3" fill="var(--colorNeutralBackground1)"/>
+      <text x="226.95" y="193.9" text-anchor="middle">検査</text>
+    </g>
+  </g>
+  <g class="pele-nodes">
+    <g class="pele-node pele-shape-rect" data-id="md" transform="translate(276.74,45)">
+      <rect x="-113.12" y="-33" width="226.24" height="66" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" text-anchor="middle" xml:space="preserve">
+        <tspan x="0" y="-4.9">Markdown ページ</tspan>
+        <tspan x="0" y="16.1">フロントマター・wikilink</tspan>
+      </text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="lintg" transform="translate(226.95,138)">
+      <rect x="-81.58" y="-24" width="163.15" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">wiki_graph_lint.py</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="extract" transform="translate(276.74,247)">
+      <rect x="-95.36" y="-24" width="190.72" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">wiki_graph_extract.py</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="nodes" transform="translate(70.46,331)">
+      <rect x="-58.46" y="-24" width="116.93" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">nodes.jsonl</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="edges" transform="translate(207.39,331)">
+      <rect x="-58.46" y="-24" width="116.93" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">edges.jsonl</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="sqlite" transform="translate(345.21,331)">
+      <rect x="-59.35" y="-24" width="118.7" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">graph.sqlite</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="graphml" transform="translate(494.14,331)">
+      <rect x="-69.58" y="-24" width="139.15" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">graph.graphml</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="queryg" transform="translate(197.62,415)">
+      <rect x="-91.36" y="-24" width="182.72" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">wiki_graph_query.py</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="out" transform="translate(197.62,508)">
+      <rect x="-106" y="-33" width="212" height="66" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" text-anchor="middle" xml:space="preserve">
+        <tspan x="0" y="-4.9">neighbors / edges</tspan>
+        <tspan x="0" y="16.1">path / facts</tspan>
+      </text>
+    </g>
+  </g>
+</svg>
+</figure>
 <h2 id="グラフが表すもの" class="fui-Subtitle1">グラフが表すもの</h2>
 <p>extract を実行すると、次の3種類のエッジができます。</p>
 <ol>

@@ -34,21 +34,137 @@
 <p>インデックスの 1 行の要約から候補が見つからなければ、検索スクリプトをリポジトリのルートで実行します。<a href="workflows.html#wiki-にクエリする" class="fui-Link" data-inline="">wiki に質問する手順</a>で、検索を使う場面を確認できます。</p>
 <pre><code class="language-bash">uv run --script skills/info-hive/scripts/wiki_search.py &quot;attention mechanism&quot; --wiki wiki --json
 </code></pre>
-<pre><code class="language-mermaid">flowchart LR
-  pages[&quot;wiki のページ&quot;] --&gt; split[&quot;ATX 見出しで分割&quot;]
-  split --&gt; sections[&quot;セクション&quot;]
-  query[&quot;クエリ&quot;] --&gt; bm25[&quot;BM25 による順位付け&quot;]
-  sections --&gt; bm25
-  query -. ハイブリッド .-&gt; qemb[&quot;クエリの埋め込み&quot;]
-  sections -. ハイブリッド .-&gt; semb[&quot;セクションの埋め込み&quot;]
-  qemb --&gt; cosine[&quot;コサイン類似度&quot;]
-  semb --&gt; cosine
-  bm25 --&gt; rrf[&quot;RRF による統合 (k=60)&quot;]
-  cosine -. ハイブリッド .-&gt; rrf
-  rrf --&gt; cap[&quot;ページごとの上限&quot;]
-  cap --&gt; results[&quot;順位付きの結果&quot;]
-  cachef[&quot;.wiki-cache (パース + ベクトル)&quot;] -. 高速化 .-&gt; split
-</code></pre>
+<figure class="manual-diagram-scroll" tabindex="0" aria-label="wiki 検索の処理の図">
+<svg xmlns="http://www.w3.org/2000/svg" class="manual-diagram" viewBox="0 0 750 753" width="750" height="753" role="img" aria-labelledby="search-pipeline-title" aria-describedby="search-pipeline-description">
+  <title id="search-pipeline-title">wiki 検索の処理の流れ</title>
+  <desc id="search-pipeline-description">ページをセクションに分け、クエリとの一致を BM25 で順位付けします。ハイブリッド検索では BM25 と埋め込みの類似度による順位を RRF で統合し、ページごとの件数を制限して結果を返します。</desc>
+  <g class="pele-edges" fill="none" stroke="var(--colorNeutralForeground2)" stroke-linecap="round">
+    <g class="pele-edge" data-id="L_pages_split_0">
+      <path d="M77.55,78C77.55,102 145.33,102 145.33,126L145.33,132"/>
+      <path class="pele-marker" d="M145.33,139L141.97,131L148.69,131Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_split_sections_0">
+      <path d="M177.11,187L177.11,216"/>
+      <path class="pele-marker" d="M177.11,223L173.75,215L180.47,215Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_query_bm25_0">
+      <path d="M557.91,78C557.91,108.5 483.91,108.5 483.91,139L483.91,304.25C483.91,308.74 268.12,315.32 268.12,319.81L268.12,325"/>
+      <path class="pele-marker" d="M268.12,332L264.76,324L271.48,324Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_sections_bm25_0">
+      <path d="M168.11,271L168.11,325"/>
+      <path class="pele-marker" d="M168.11,332L164.75,324L171.47,324Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_query_qemb_0">
+      <path d="M573.91,78C573.91,85.25 655.91,85.25 655.91,92.5L655.91,132" stroke-dasharray="3 4"/>
+      <path class="pele-marker" d="M655.91,139L652.55,131L659.27,131Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_sections_semb_0">
+      <path d="M184.11,271C184.11,274.63 539.91,281.88 539.91,285.5L539.91,325" stroke-dasharray="3 4"/>
+      <path class="pele-marker" d="M539.91,332L536.55,324L543.27,324Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_qemb_cosine_0">
+      <path d="M655.91,187L655.91,409"/>
+      <path class="pele-marker" d="M655.91,416L652.55,408L659.27,408Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_semb_cosine_0">
+      <path d="M539.91,380L539.91,409"/>
+      <path class="pele-marker" d="M539.91,416L536.55,408L543.27,408Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_bm25_rrf_0">
+      <path d="M223,380L223,464C223,488 334.78,488 334.78,512L334.78,518"/>
+      <path class="pele-marker" d="M334.78,525L331.42,517L338.14,517Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_cosine_rrf_0">
+      <path d="M597.91,464L597.91,503.5C597.91,506.39 434.35,511.48 434.35,514.38L434.35,518" stroke-dasharray="3 4"/>
+      <path class="pele-marker" d="M434.35,525L430.99,517L437.71,517Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_rrf_cap_0">
+      <path d="M384.56,573L384.56,602"/>
+      <path class="pele-marker" d="M384.56,609L381.2,601L387.92,601Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_cap_results_0">
+      <path d="M384.56,657L384.56,686"/>
+      <path class="pele-marker" d="M384.56,693L381.2,685L387.92,685Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+    <g class="pele-edge" data-id="L_cachef_split_0">
+      <path d="M274.67,78L274.67,117.5C274.67,122.94 208.9,122.94 208.9,128.38L208.9,132" stroke-dasharray="3 4"/>
+      <path class="pele-marker" d="M208.9,139L205.54,131L212.26,131Z" fill="var(--colorNeutralForeground2)" stroke="none"/>
+    </g>
+  </g>
+  <g class="pele-edge-labels" font-size="14">
+    <g class="pele-edge-label" data-id="L_query_qemb_0">
+      <rect x="609.91" y="94.5" width="92" height="21" rx="3" fill="var(--colorNeutralBackground1)"/>
+      <text x="655.91" y="109.9" text-anchor="middle">ハイブリッド</text>
+    </g>
+    <g class="pele-edge-label" data-id="L_sections_semb_0">
+      <rect x="493.91" y="287.5" width="92" height="21" rx="3" fill="var(--colorNeutralBackground1)"/>
+      <text x="539.91" y="302.9" text-anchor="middle">ハイブリッド</text>
+    </g>
+    <g class="pele-edge-label" data-id="L_cosine_rrf_0">
+      <rect x="551.91" y="480.5" width="92" height="21" rx="3" fill="var(--colorNeutralBackground1)"/>
+      <text x="597.91" y="495.9" text-anchor="middle">ハイブリッド</text>
+    </g>
+    <g class="pele-edge-label" data-id="L_cachef_split_0">
+      <rect x="249.67" y="94.5" width="50" height="21" rx="3" fill="var(--colorNeutralBackground1)"/>
+      <text x="274.67" y="109.9" text-anchor="middle">高速化</text>
+    </g>
+  </g>
+  <g class="pele-nodes">
+    <g class="pele-node pele-shape-rect" data-id="pages" transform="translate(77.55,54)">
+      <rect x="-65.55" y="-24" width="131.1" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">wiki のページ</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="split" transform="translate(177.11,163)">
+      <rect x="-83.78" y="-24" width="167.57" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">ATX 見出しで分割</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="sections" transform="translate(177.11,247)">
+      <rect x="-58" y="-24" width="116" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">セクション</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="query" transform="translate(565.91,54)">
+      <rect x="-42" y="-24" width="84" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">クエリ</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="bm25" transform="translate(223,356)">
+      <rect x="-97.12" y="-24" width="194.24" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">BM25 による順位付け</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="qemb" transform="translate(655.91,163)">
+      <rect x="-82" y="-24" width="164" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">クエリの埋め込み</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="semb" transform="translate(539.91,356)">
+      <rect x="-98" y="-24" width="196" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">セクションの埋め込み</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="cosine" transform="translate(597.91,440)">
+      <rect x="-74" y="-24" width="148" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">コサイン類似度</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="rrf" transform="translate(384.56,549)">
+      <rect x="-101.78" y="-24" width="203.57" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">RRF による統合 (k=60)</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="cap" transform="translate(384.56,633)">
+      <rect x="-82" y="-24" width="164" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">ページごとの上限</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="results" transform="translate(384.56,717)">
+      <rect x="-74" y="-24" width="148" height="48" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" x="0" y="5.6" text-anchor="middle">順位付きの結果</text>
+    </g>
+    <g class="pele-node pele-shape-rect" data-id="cachef" transform="translate(274.67,45)">
+      <rect x="-111.57" y="-33" width="223.14" height="66" fill="var(--colorBrandBackground2)" stroke="var(--colorBrandStroke1)" rx="4"/>
+      <text class="pele-label" text-anchor="middle" xml:space="preserve">
+        <tspan x="0" y="-4.9">.wiki-cache</tspan>
+        <tspan x="0" y="16.1">パース結果とベクトル</tspan>
+      </text>
+    </g>
+  </g>
+</svg>
+</figure>
 <h2 id="セクション単位の結果" class="fui-Subtitle1">セクション単位の結果</h2>
 <p>既定（<code>--granularity section</code>）では、スクリプトは各ページを ATX 見出しで分割し、得られたセクションに BM25 で順位を付けます。1ページから採るセクションは最大 <code>--per-page</code> 件（既定は 2）までとし、<code>--top</code> 件の結果が集まるまで続けます。各セクションのスコアは、タイトル、見出しのパス、本文を対象に計算します。これは、長いページの中での一致をより正確にするための、文脈つき BM25 のプレフィックスです。</p>
 <p>順位付けの定数は v1 と同じです。BM25 では <code>k1=1.5</code>、<code>b=0.75</code> を使います。</p>
