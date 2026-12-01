@@ -1,0 +1,7 @@
+# OS が作る管理ファイル
+.DS_Store
+Thumbs.db
+
+# raw の保存や復旧を直列化するロックファイル
+.wiki-raw-ingest.lock
+.wiki-youtube-restore.lock
