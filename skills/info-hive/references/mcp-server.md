@@ -57,6 +57,7 @@ wiki のプラグインは、検索のためのローカルの MCP サーバー�
 | `top` | 10 | 返す行の数 |
 | `type`、`tags`、`since` | | frontmatter の `type`、タグ、更新日（YYYY-MM-DD）で絞り込む |
 | `per_page` | 2 | 1 ページから返すセクションの最大数 |
+| `wait_for_index` | `false` | 編集用 wiki で進行中の埋め込みを最大 2 秒待つ。完了したら同じ条件で一度だけ再検索し、未完了なら最初の結果を返す |
 | `collection`、`query_tokens`、`docs`、`max_distance` | | `index_chunks` で入れたチャンクを検索するとき（下を参照） |
 
 結果の `index` は、索引のセクションの数と埋め込み済みの数を示す。初回や大きな変更の直後は、埋め込みを裏で進めながら答えるので、`state` が `embedding` になり、`warning` に理由が入る。そのあいだも語彙検索は wiki 全体を対象にする。

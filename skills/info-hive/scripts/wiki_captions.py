@@ -593,7 +593,7 @@ class InlineText:
     - segs: wikilink の表示名の文字なら、その wikilink の番号（ほかは -1）
     - lines: 本文の行（0 から）
 
-    targets は、wikilink の番号から行き先（`[[行き先|表示名]]` の行き先）を引く。
+    targets は、wikilink の番号から行き先（`[[行き先|表示名]]` の行き先）を引く。labels は表示名を明示したリンクの番号。
     """
     display: str
     kinds: list
@@ -601,6 +601,7 @@ class InlineText:
     segs: list
     lines: list
     targets: dict
+    labels: set[int]
     line: int
     quote: bool
     workflow_value: bool = False   # `## 取り込んだ内容と載せたページ` の表の掲載方法を示す列で、手順が決めた値だけのセル
@@ -660,6 +661,7 @@ def inline_texts(body_lines: list[str]) -> list[InlineText]:
         segs: list = []
         lines: list = []
         targets: dict = {}
+        labels = set()
         state = {"line": tok.map[0], "run": 0, "seg": 0}
         pending: list = []
 
@@ -683,6 +685,8 @@ def inline_texts(body_lines: list[str]) -> list[InlineText]:
                     put(child.content[pos:m.start()], "text")
                     state["seg"] += 1
                     targets[state["seg"]] = m.group(1).strip()
+                    if m.group(2) is not None:
+                        labels.add(state["seg"])
                     put(_wikilink_label(m), "link", state["seg"])
                     pos = m.end()
                 put(child.content[pos:], "text")
@@ -705,7 +709,7 @@ def inline_texts(body_lines: list[str]) -> list[InlineText]:
                     put(f"（{suffix}）", "other")
             # そのほか（強調の開きと閉じ）は文字を持たず、続きを切るだけである。
             state["run"] += 1
-        out.append(InlineText("".join(chars), kinds, runs, segs, lines, targets, tok.map[0], depth > 0,
+        out.append(InlineText("".join(chars), kinds, runs, segs, lines, targets, labels, tok.map[0], depth > 0,
                               workflow_value))
     return out
 
@@ -791,17 +795,51 @@ CLAIMS_HEADINGS = ("取り込んだ内容と載せたページ", "主張と行�
 CLAIMS_DESTINATION_COLUMNS = ("掲載方法", "行き先")
 CLAIMS_DESTINATIONS = ("create", "update", "source_only")
 
+_LINE_NUM = r"[0-9０-９]+"
+_LINE_RANGE = rf"{_LINE_NUM}(?:[ \t]*[-–—〜～][ \t]*[LlＬｌ]?{_LINE_NUM})?"
+_FILE_SLUG = re.compile(r"[a-z]+(?:-[a-z0-9]+)*-[a-z]+(?:-[a-z0-9]+)*")
+_LINK_LINE_REF = re.compile(
+    rf"[ \t]*(?:[（(、,：:][ \t]*)?(?:の[ \t]*)?"
+    rf"(?:(?:[LlＬｌ]|行(?:番号)?[：:]?)[ \t]*{_LINE_RANGE}|{_LINE_RANGE}[ \t]*行)"
+    rf"(?:[ \t]*\[{_LINE_NUM}(?::{_LINE_NUM}){{1,2}}\])?"
+    r"(?=[ \t]*(?:[）)、。]|[,.](?![0-9])|$|(?:を[ \t]*)?(?:参照|引用)))"
+)
+
 
 def _prose(it: InlineText) -> str:
-    """「raw にない語」を探す文字（本文、wikilink の表示名、画像の代替の文字。コードは空白にし、印を除く）。
+    """本文やリンクの表示名から、印、出典の位置、ファイル名のための文字を除く。
 
     `## 取り込んだ内容と載せたページ` の表の「掲載方法」（旧表記は「行き先」）の列で、中身がちょうど手順の値（create、update、source_only）のセルは、本文の
     語でないので探さない。節や字面で外すと、表の主張や本文の同じ語まで隠れた（wiki 0.23.2 のレビューの 1 回目と 2 回目）。
     """
     if it.workflow_value:
         return ""
-    text = "".join(ch if k in ("text", "link", "image") else " " for ch, k in zip(it.display, it.kinds))
-    return DISPLAY_MARK_RE.sub(" ", text)
+    chars = [ch if kind in ("text", "image", "link") else " " for ch, kind in zip(it.display, it.kinds)]
+    start = 0
+    for pos, seg in enumerate(it.segs, 1):
+        if seg < 0:
+            continue
+        if pos == 1 or it.segs[pos - 2] != seg:
+            start = pos - 1
+        if pos < len(it.segs) and it.segs[pos] == seg:
+            continue
+        ref = _LINK_LINE_REF.match(it.display, pos)
+        citation = ref is not None and all(kind == "text" for kind in it.kinds[pos:ref.end()])
+        if citation:
+            chars[pos:ref.end()] = " " * (ref.end() - pos)
+        if seg not in it.labels:
+            path = it.targets[seg].partition("#")[0]
+            directory, _, name = path.rpartition("/")
+            if directory.split("/", 1)[0] == "sources" or (not directory and _FILE_SLUG.fullmatch(name)):
+                chars[start:pos] = " " * (pos - start)
+            else:
+                # 明示の表示名がなくても、本文として読めるページ名は候補に残す（例: [[GPT-5]]）。
+                name_start, name_end = start + len(path) - len(name), start + len(path)
+                chars[start:name_start] = " " * (name_start - start)
+                chars[name_end:pos] = " " * (pos - name_end)
+    for mark in DISPLAY_MARK_RE.finditer(it.display):
+        chars[mark.start():mark.end()] = " " * (mark.end() - mark.start())
+    return "".join(chars)
 
 
 def scan_page(rel: str, text: str) -> PageScan:
@@ -1085,7 +1123,6 @@ def unknown_words(prose: list[str], raw: RawDoc, corrected: list[str]) -> list[s
     seen = set()
     for line in prose:
         line = _URL_RE.sub(" ", unicodedata.normalize("NFKC", line))
-        line = re.sub(r"\[\[[^\]]*\]\]", lambda m: m.group().replace("[", " ").replace("]", " "), line)
         # 語の続きは、語の境目と同じ文字の種類（char_class）で切る。範囲を並べた正規表現にすると、補助面の
         # カタカナなどが漏れた（実装のレビューの 11 回目）。数字は 1 文字から、ほかは 2 文字から挙げる。
         for kind, word in _word_runs(line):
