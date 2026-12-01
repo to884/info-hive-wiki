@@ -743,7 +743,10 @@
   /* --- 索引のページの絞り込みと並べ替え（4.3） --- */
   if (isIndex) {
     var list = document.getElementById("_index");
+    // 全件の並びを保ち、一覧には選択中のグループの行だけを置く。
     var rows = Array.prototype.slice.call(list.querySelectorAll(".fx-row"));
+    var groupRows = rows;
+    var renderedGroup = "";
     var bar = document.getElementById("_filters");
     var countEl = document.getElementById("_count");
     var filt = { q: "", type: null, tag: null, group: "" };
@@ -788,7 +791,7 @@
     if (noscript) { bar.removeChild(noscript); }
 
     var fsb = searchBox("題名、タグ、見出し、要約で絞る", function (q) { filt.q = q; apply(); }, function () {
-      // いま見えている先頭の行は、DOM の今の並び（並べ替えのあと）から読む。行の順は DOM だけが持つ
+      // いま見えている先頭の行は、並べ替え後の一覧から読む。
       var first = list.querySelector(".fx-row:not([hidden])");
       if (first) { location.href = first.querySelector(".ix-title").href; }
     });
@@ -908,14 +911,27 @@
     bar.appendChild(fhint);
 
     var byId = {};
-    function rowMatches(r) {
+    function rowsForGroup() {
+      if (!filt.group) { return rows; }
+      var group = " " + filt.group + " ";
+      return rows.filter(function (r) { return (" " + r.getAttribute("data-groups") + " ").indexOf(group) >= 0; });
+    }
+
+    function replaceGroupRows() {
+      var active = document.activeElement;
+      var restoreFocus = list.contains(active);
+      var fragment = document.createDocumentFragment();
+      groupRows.forEach(function (r) { fragment.appendChild(r); });
+      list.replaceChildren(fragment);
+      if (restoreFocus && list.contains(active) && !active.closest("[hidden]")) { active.focus({ preventScroll: true }); }
+    }
+
+    function rowMatches(r, ts) {
       if (filt.type !== null && (r.getAttribute("data-type") || "") !== filt.type) { return false; }
-      if (filt.group && (" " + r.getAttribute("data-groups") + " ").indexOf(" " + filt.group + " ") < 0) { return false; }
       if (filt.tag !== null) {
         var ok = Array.prototype.some.call(r.querySelectorAll("span.tag"), function (s) { return s.textContent === filt.tag; });
         if (!ok) { return false; }
       }
-      var ts = terms(filt.q);
       if (ts.length) {
         if (loadState !== "ready") { return true; }       // 読み終わったときに照らし直す
         var row = byId[r.getAttribute("data-id")];
@@ -925,28 +941,36 @@
     }
 
     function apply() {
-      if (terms(filt.q).length && loadState === "idle") { withSearch(apply); }
+      var ts = terms(filt.q);
+      if (ts.length && loadState === "idle") { withSearch(apply); }
       if (loadState === "ready" && SEARCH && !Object.keys(byId).length) {
         SEARCH.forEach(function (row) { byId[row.id] = row; });
       }
-      var shown = 0;
-      rows.forEach(function (r) {
-        var ok = rowMatches(r);
-        r.hidden = !ok;
-        if (ok) { shown++; }
-      });
-      // 語で絞っているかは、照合と同じ terms() で決める（空白だけの欄は絞っていない。3 回目の実装のレビューの A）
-      var filtered = terms(filt.q).length > 0 || filt.type !== null || filt.tag !== null || !!filt.group;
-      countEl.textContent = filtered ? rows.length + " 件中 " + shown + " 件" : rows.length + " 件";
-      if (incompletePages || state.searchIncomplete) {
-        countEl.appendChild(el("span", "count-incomplete", "（読めないページがあるので不完全）"));
-      }
+      var groupChanged = renderedGroup !== filt.group;
+      if (groupChanged) { groupRows = rowsForGroup(); }
       Array.prototype.forEach.call(treeRoot.querySelectorAll(".fui-TreeItem[data-group]"), function (a) {
         var on = a.getAttribute("data-group") === filt.group;
         a.setAttribute("aria-current", on ? "true" : "false");
         a.classList.toggle("is-current", on);
         if (on) { openAncestors(a); }                 // 絞っているグループの祖先の枝を開く（2.3）
       });
+      var shown = 0;
+      groupRows.forEach(function (r) {
+        var ok = rowMatches(r, ts);
+        if (r.hidden === ok) { r.hidden = !ok; }
+        if (ok) { shown++; }
+      });
+      // グループ外の行は DOM から外す。同じグループのままなら、行の表示だけを変える。
+      if (groupChanged) {
+        replaceGroupRows();
+        renderedGroup = filt.group;
+      }
+      // 語で絞っているかは、照合と同じ terms() で決める（空白だけの欄は絞っていない。3 回目の実装のレビューの A）
+      var filtered = ts.length > 0 || filt.type !== null || filt.tag !== null || !!filt.group;
+      countEl.textContent = filtered ? rows.length + " 件中 " + shown + " 件" : rows.length + " 件";
+      if (incompletePages || state.searchIncomplete) {
+        countEl.appendChild(el("span", "count-incomplete", "（読めないページがあるので不完全）"));
+      }
       groupChip.hidden = !filt.group;
       groupChip.textContent = filt.group ? "グループ: " + groupTitles[filt.group] + " ×" : "";
     }
@@ -956,7 +980,7 @@
       var key = sortSel.value;
       if (key === appliedSort) { return; }
       function order(r) { return Number(r.getAttribute("data-order")); }
-      var sorted = rows.slice().sort(function (a, b) {
+      rows.sort(function (a, b) {
         if (key === "updated") {
           var ua = a.getAttribute("data-updated") || "";
           var ub = b.getAttribute("data-updated") || "";
@@ -968,7 +992,8 @@
         }
         return order(a) - order(b);
       });
-      sorted.forEach(function (r) { list.appendChild(r); });
+      groupRows = rowsForGroup();
+      replaceGroupRows();
       appliedSort = key;
     }
 
