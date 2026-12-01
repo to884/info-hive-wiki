@@ -194,9 +194,32 @@ localhostForwarding=true
 <code>wsl --list --running</code> に稼働中のディストリビューションが表示されなくなってから、WSL を起動し直します。
 WSL を起動し直したら、Claude Code で <code>/wiki:browse</code> または Codex で <code>$wiki:info-hive browse</code> を実行します。
 閲覧サーバーはホストとポートを照合するので、表示された <code>http://127.0.0.1:…</code> の URL をそのまま Windows 側のブラウザで開きます。
-Windows 側で開けない場合は、WSL 内にブラウザがあれば、同じ URL を開いて閲覧サーバーが動いていることを確認します。</p>
+Windows 側で開けない場合は、<a href="#wsl-内のブラウザで日本語を表示入力する" class="fui-Link" data-inline>WSL 内のブラウザ</a>で同じ URL を開き、閲覧サーバーが動いていることを確認します。</p>
 <p><code>wsl --version</code> が 3.0.5.0 の環境で、Ubuntu 24.04 から起動した閲覧ページを Windows 版 Edge で表示できることを確認しました。
 <code>mirrored</code> モードでは <code>localhostForwarding</code> は使われません。その構成で閲覧できる場合は、そのまま使えます。<a href="https://learn.microsoft.com/ja-jp/windows/wsl/wsl-config" class="fui-Link" data-inline="">Microsoft Learn の WSL 設定</a></p>
+<h4 id="wsl-内のブラウザで日本語を表示入力する" class="fui-Body1Strong">WSL 内のブラウザで日本語を表示・入力する</h4>
+<p>Ubuntu 24.04 の WSL 内で Linux 版の Google Chrome を使う場合は、WSLg で Chrome のウィンドウが開くことを確認します。<a href="https://learn.microsoft.com/ja-jp/windows/wsl/tutorials/gui-apps" class="fui-Link" data-inline>WSL で Linux GUI アプリを実行する</a></p>
+<p>以下のパッケージを入れる前に、WSL のターミナルで <code>sudo apt update</code> を実行します。</p>
+<p>日本語が四角で表示される場合は、WSL 側に日本語フォントを入れます。</p>
+<pre><code class="language-bash">sudo apt install fonts-noto-cjk
+fc-list :lang=ja family
+</code></pre>
+<p>一覧に <code>Noto Sans CJK JP</code> などが出たら、Chrome を開き直して日本語のページを表示します。</p>
+<p>日本語を変換できない場合は、WSL のターミナルで IBus と Mozc を入れます。</p>
+<pre><code class="language-bash">sudo apt install ibus ibus-mozc
+ibus-daemon -drx
+ibus-setup
+</code></pre>
+<p><code>ibus-setup</code> の「入力メソッド」で「日本語」の「Mozc」を追加します。IBus がセッションの D-Bus に接続できない場合は、<code>dbus-run-session -- bash</code> でシェルを開き、その中で <code>ibus-daemon</code> の起動からやり直します。</p>
+<p>WSL 側の Chrome は作業を保存してメニューから終了します。<code>pgrep -a -u "$(id -u)" -x chrome</code> に Chrome が残っていたら、使っていた Chrome の PID を確認し、<code>kill</code> で終了します。</p>
+<p>Chrome が停止したことを確認したら、IBus を起動したターミナルで Mozc を選び、Chrome を X11 で起動します。</p>
+<pre><code class="language-bash">ibus engine mozc-jp
+ibus engine
+GTK_IM_MODULE=ibus XMODIFIERS=@im=ibus google-chrome --ozone-platform=x11
+</code></pre>
+<p><code>ibus engine</code> が <code>mozc-jp</code> を返したら、閲覧 URL を開きます。検索欄で日本語の変換候補が出て、確定した文字で検索できることを確認します。</p>
+<p>Mozc を選んでも英数字がそのまま入る場合は、Mozc の IBus 設定（通常は <code>~/.config/mozc/ibus_config.textproto</code>）の <code>active_on_launch</code> を <code>True</code> にします。Chrome を終了し、IBus の起動からやり直します。<a href="https://github.com/google/mozc/blob/master/docs/configurations.md#activate-mozc-on-launch" class="fui-Link" data-inline>Mozc の起動時の入力モード</a></p>
+<p>WSL を起動し直した場合は、IBus の起動と Mozc の選択から繰り返します。Windows 側で閲覧 URL を開ける場合は、<a href="#wsl-の閲覧-url-を-windows-で開く" class="fui-Link" data-inline>Windows 側のブラウザ</a>で Windows の日本語入力を使えます。</p>
 <h3 id="claude-code-cli" class="fui-Subtitle2">Claude Code CLI</h3>
 <p>Claude Code には、スキル、MCP サーバー、スラッシュコマンドが入ります。マーケットプレイスは <span>to884/info-hive-marketplace</span> にあります。</p>
 <pre><code class="language-bash">/plugin marketplace add to884/info-hive-marketplace
