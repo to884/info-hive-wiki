@@ -268,12 +268,13 @@ gist をめぐるコミュニティの議論で、このパターンがうまく
 
 ## テンプレート
 
-`assets/` にあるテンプレートは出発点である。初期化のときにユーザーの wiki にコピーされ、そのあとはユーザーの編集によって変わっていく。
+初期化では、`assets/` にあるテンプレートを使って wiki 内や基準のディレクトリにファイルを作る。作成後はユーザーが編集できる。
 
 - `assets/SCHEMA.md.template`: 新しい wiki の正本となるスキーマ文書
 - `assets/index.md.template`: 空のインデックスファイル
 - `assets/log.md.template`: 空のログファイル
 - `assets/page.md.template`: frontmatter のひな形を含む、汎用の wiki ページ
+- `assets/base_gitignore.template`: 基準ディレクトリの `.gitignore`。通常の初期化で新規作成するか、既存のファイルに不足する規則を追記する
 - `assets/ontology.yaml.template`: `wiki/graph/ontology.yaml` にコピーされる、グラフのオントロジーのひな形
 - `assets/graph_README.md.template`: `wiki/graph/` の説明（正本のファイルと生成されるファイルの違い）
 - `assets/graph_gitignore.template`: `wiki/graph/` 用の `.gitignore`（既定で `graph.sqlite` と `graph.graphml` を無視する）

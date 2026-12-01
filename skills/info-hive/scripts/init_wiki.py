@@ -2,8 +2,9 @@
 """
 init_wiki.py — 指定したファイルシステム上の場所に LLM Wiki を初期化、またはアップグレードする。
 
-通常の初期化では、ディレクトリ構成を作り、SCHEMA.md、index.md、log.md、ページのテンプレート、
-任意のグラフ層（graph/ontology.yaml、graph/README.md、graph/.gitignore）のテンプレートを置く。
+通常の初期化では、ディレクトリ構成を作り、基準のディレクトリの .gitignore を作成するか、不足する規則を追記する。
+wiki には SCHEMA.md、index.md、log.md、ページのテンプレート、任意のグラフ層
+（graph/ontology.yaml、graph/README.md、graph/.gitignore）のテンプレートを置く。
 冪等なので、再実行しても既存のファイルは上書きしない。
 どちらのモードでも、そのあと `uv` を通じて、バージョンを固定したローカルの実行環境、
 モデルのキャッシュ、パースキャッシュ、現在の wiki の全セクションのベクトルをインストールし、検証する。
@@ -128,6 +129,47 @@ def copy_template(src: Path, dst: Path, substitutions: dict | None = None, *,
         except FileExistsError:
             return False  # 並行した初期化で書かれたものを残す
     return True
+
+
+def update_base_gitignore(base: Path) -> str:
+    """基準の .gitignore を作るか、不足する規則を末尾に追記する。"""
+    path = base / ".gitignore"
+    template = (TEMPLATES / "base_gitignore.template").read_text(encoding="utf-8").encode("utf-8")
+    guard = WriteGuard(base)
+    created = guard.file_info(path) is None
+
+    def missing_rules(current: bytes) -> list[bytes]:
+        # ひな形と同じ規則の否定形があれば、その例外も利用者の設定として扱う。
+        rules = {
+            line.rstrip(b" ").removeprefix(b"!")
+            for line in current.removeprefix(b"\xef\xbb\xbf").splitlines()
+        }
+        return [line for line in template.splitlines() if line and not line.startswith(b"#") and line not in rules]
+
+    # 同時に実行した init が、どちらも同じ規則を追記しないよう、同じハンドルで読むところから末尾に書くところまでロックする。
+    try:
+        with guard.hold_lock(path, timeout=5) as fd, os.fdopen(fd, "r+b", closefd=False) as handle:
+            current = handle.read()
+            missing = missing_rules(current)
+            if not missing:
+                return "skipped"
+            if current:
+                newline = b"\r\n" if b"\r\n" in current else b"\n"
+                separator = newline if current.endswith(b"\n") else newline * 2
+                addition = separator + newline.join([b"# info-hive", *missing, b""])
+            else:
+                addition = template
+            guard.check_lock_file(path, fd)
+            if handle.seek(0, os.SEEK_END) != len(current):
+                raise OSError("追記前に .gitignore の大きさが変わった")
+            handle.write(addition)
+    except PermissionError:
+        # 読み取り専用でも、規則がそろっていれば追記は不要である。
+        existing = guard.read_bytes(path)
+        if existing is not None and not missing_rules(existing):
+            return "skipped"
+        raise
+    return "created" if created and not current else "appended"
 
 
 def detect_schema_gaps(schema_path: Path) -> "list[dict] | None":
@@ -270,6 +312,7 @@ def init_wiki(project_root: Path, wiki_dir: str, raw_dir: str, upgrade: bool = F
     print()
 
     created = []
+    appended = []
     skipped = []
 
     if upgrade:
@@ -330,10 +373,22 @@ def init_wiki(project_root: Path, wiki_dir: str, raw_dir: str, upgrade: bool = F
         display = dst.relative_to(project_root) if dst.is_relative_to(project_root) else dst
         (created if copied else skipped).append(str(display))
 
+    if not upgrade:
+        paths_by_status = {"created": created, "appended": appended, "skipped": skipped}
+        try:
+            status = update_base_gitignore(project_root)
+            paths_by_status[status].append(".gitignore")
+        except (OSError, ValueError) as exc:
+            print(f"警告: 基準のディレクトリの .gitignore を更新できない（{exc}）", file=sys.stderr)
+
     # 結果を報告する
     if created:
         print("作成した:")
         for path in created:
+            print(f"  + {path}")
+    if appended:
+        print("規則を追記した:")
+        for path in appended:
             print(f"  + {path}")
     if skipped:
         print("すでにあったので飛ばした:")
