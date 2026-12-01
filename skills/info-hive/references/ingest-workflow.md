@@ -476,13 +476,13 @@ concepts: ["コンセプトのスラッグ1", "コンセプトのスラッグ2"]
 
 1. 型付きの `graph.relationships[]` は、ソースが明示的に裏づけている場合に限って追加する。書き方は `graph-workflow.md` の「frontmatter のスキーマ」と「型付きエッジを追加するか、ふつうの `[[wikilink]]` にするか」に従う。
 2. 型付きの関係を足したか直したときは、`graph-workflow.md` の「検査（lint）」を行い、検出結果をユーザーと一緒に仕分ける。
-3. ライブ wiki でページを 1 つでも作るか書き換えたら、手順 9 の適用後に `graph-workflow.md` の「更新（extract）」を行う。型付きの関係を足していなくても、本文の wikilink や `sources:` の変更でグラフは変わる。
+3. ライブ wiki でページを 1 つでも作るか書き換えたら、手順 9 の適用後に `graph-workflow.md` の「更新（extract）」を `--json` 付きで行う。型付きの関係を足していなくても、本文の wikilink や `sources:` の変更でグラフは変わる。
 
 `ontology.yaml` がない wiki では、この手順を飛ばす。
 
 ## 手順 9: ログに追記する
 
-`log-entry --op ingest` で、`## [YYYY-MM-DD] ingest | <ソースの題名>` の項目を登録する（`## [2026-11-03] ingest | インボイス制度の手引き`）。操作名の `ingest` は英語のまま書き、説明は日本語で書く。更新したページなどの補足は `--line` に渡す。Web ページの取り込みでは、raw の段の分担と、W9 より前に `prepare` の記録で受理した警告の理由（または準備の記録への参照）もサブ行に書く（`references/web-raw.md` の「呼び出す側の手順」）。`wiki_pdf.py` で PDF を読んだときは、抽出の識別（`--json` の `extraction`）をサブ行に書く（`   抽出: extract-v2、stable-order-v1、pdfminer.six 20260107（detect_vertical）、pypdfium2 5.15.2`）。ここでページ・索引・ログの差分を確認し、承認した計画を適用する。手順 8b の抽出が済んだ場合は、適用結果の `log_entries` から元の行を選び、別の計画の `log-sub` で `グラフ: ノード +N、型付きエッジ +M` を加える。ログは単純な unix のツール（`grep "^## \[" log.md | tail -10`）で解析するので、行頭の書式が重要である。
+`log-entry --op ingest` で、`## [YYYY-MM-DD] ingest | <ソースの題名>` の項目を登録する（`## [2026-11-03] ingest | インボイス制度の手引き`）。操作名の `ingest` は英語のまま書き、説明は日本語で書く。更新したページなどの補足は `--line` に渡す。Web ページの取り込みでは、raw の段の分担と、W9 より前に `prepare` の記録で受理した警告の理由（または準備の記録への参照）もサブ行に書く（`references/web-raw.md` の「呼び出す側の手順」）。`wiki_pdf.py` で PDF を読んだときは、抽出の識別（`--json` の `extraction`）をサブ行に書く（`   抽出: extract-v2、stable-order-v1、pdfminer.six 20260107（detect_vertical）、pypdfium2 5.15.2`）。ここでページ・索引・ログの差分を確認し、承認した計画を適用する。手順 8b の抽出が済んだ場合は、適用結果の `log_entries` から元の行を選び、別の計画の `log-sub --line` に抽出結果の `log_line` をそのまま渡す。差分を示し、承認を得て適用する。ログは単純な unix のツール（`grep "^## \[" log.md | tail -10`）で解析するので、行頭の書式が重要である。
 
 ## 手順 10: ユーザーに報告して締めくくる
 

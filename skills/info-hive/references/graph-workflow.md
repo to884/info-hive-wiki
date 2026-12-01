@@ -121,16 +121,18 @@ lint を実行するのは、`graph.relationships[]` を足したか直したと
 ### 更新（extract）
 
 ```bash
-uv run --script "<skill-root>/scripts/wiki_graph_extract.py" wiki/ [--out <dir>] [--formats jsonl,sqlite,graphml] [--ontology <path>]
+uv run --script "<skill-root>/scripts/wiki_graph_extract.py" wiki/ [--out <dir>] [--formats jsonl,sqlite,graphml] [--ontology <path>] [--json]
 ```
 
 **グラフ層が有効なライブ wiki で、ページを足した、消した、名前を変えた、または書き換えたときは、extract を実行する。** 公開版を使う wiki では、通常保存の公開候補にグラフを含めて更新する。適用結果の `release_id` を指定して検査する。extract は `graph.relationships[]` に加え、本文の `[[wikilink]]`（`mentions`）、frontmatter の `sources:`（`sourced_from`）、ソースページの `raw:`（`summarizes_raw`）からエッジを作り、ノードの題名、種類、タグ、別名も frontmatter から読む。ライブでオントロジーの `node_types` の `maps_from` を変えたときも、ノードの種類と ID が変わるので extract を実行する。
 
 extract は、型付きの関係があればその前に lint を通す。lint の検出結果があっても extract は動くが、型の誤ったエッジもそのままグラフに入る。
 
-取り込みのあとで extract を実行したら、`log.md` の取り込みの行の下に、次のサブ行を追記する。
+取り込みのあとでは extract に `--json` を付ける。出力の `counts` に今回の件数、`delta` に同じ出力先の前回の SQLite 出力との差が入る。比較できる出力がなければ `delta` は `null` で、`log_line` には今回の件数が入る。比較できるときの増減には前回の出力後に行われた他の変更も含まれる。型付きエッジの件数には本文のリンクや `sources:` から導いたエッジを含めない。
 
-`   グラフ: ノード +N、型付きエッジ +M（述語: founded、contains_product、...）`
+`log.md` には、`wiki_apply.py log-sub --line` に `log_line` を渡し、差分を確認してから追記する。
+
+ログの計画を作り直すときは、同じ抽出の `log_line` を使う。抽出をやり直した場合に元の結果が手元になければ、ログには今回の `counts` を書く。必要なら、今回追加した型付きの関係の述語を別の `--line` に記録する。
 
 ### 作り直しと中断
 
