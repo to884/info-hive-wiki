@@ -28,6 +28,7 @@ PyYAML の固定した依存を持つので、`uv run --script` で実行する�
                                  （jsonl、sqlite、graphml。既定: 3つすべて）
     --ontology <path>            オントロジーのパスを上書きする
                                  （既定: <wiki-dir>/graph/ontology.yaml）
+    --json                       件数、前回の SQLite 出力との差、追記用の文を JSON で返す
 
 例:
     uv run --script wiki_graph_extract.py wiki/
@@ -35,7 +36,7 @@ PyYAML の固定した依存を持つので、`uv run --script` で実行する�
 """
 
 import argparse
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import hashlib
 import json
 import os
@@ -96,6 +97,7 @@ from wiki_pages import resolve_link as resolve_link_slug  # noqa: E402
 FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 
 DEFAULT_FORMATS = ["jsonl", "sqlite", "graphml"]
+TYPED_EDGE_METHOD = "explicit_graph_frontmatter"
 
 # build_nodes と build_edges の診断の種類。グラフの lint は、同じ名前の検出結果として挙げる。
 DIAGNOSTIC_LABELS = {
@@ -773,7 +775,7 @@ def build_edges(pages: list[dict], page_node_ids: dict[str, str],
                 evidence=rel.get("evidence"),
                 confidence=rel.get("confidence"),
                 status=rel.get("status"),
-                extraction_method="explicit_graph_frontmatter",
+                extraction_method=TYPED_EDGE_METHOD,
                 page=p["rel_path"],
                 page_id=here,
                 variant=f"{item}#{ordinal}",
@@ -1231,6 +1233,41 @@ def live_output_gate(output):
         yield
 
 
+def previous_sqlite_counts(guard, path):
+    """置き換える SQLite 一つから、同じ版のノード数と型付きエッジ数を読む。"""
+    common.check_sqlite_output(guard, path)
+    prior = guard.read_bytes(path)
+    if prior is None:
+        return None
+    try:
+        with closing(sqlite3.connect(":memory:")) as conn:
+            conn.deserialize(prior)
+            conn.execute("PRAGMA trusted_schema=OFF")
+            nodes, typed = conn.execute(
+                "SELECT (SELECT count(*) FROM nodes), "
+                "(SELECT count(*) FROM edges WHERE extraction_method = ?)",
+                (TYPED_EDGE_METHOD,),
+            ).fetchone()
+    except (AttributeError, sqlite3.Error):
+        # 古い DB や壊れた DB は抽出のやり直しで回復できる。増分の計算だけを見送る。
+        return None
+    return {"nodes": nodes, "typed_edges": typed}
+
+
+def extraction_summary(nodes, edges, previous):
+    current = {
+        "nodes": len(nodes),
+        "edges": len(edges),
+        "typed_edges": sum(edge["extraction_method"] == TYPED_EDGE_METHOD for edge in edges),
+    }
+    if previous is None:
+        line = f"グラフ: 抽出 ノード {current['nodes']}、型付きエッジ {current['typed_edges']}（比較できる前回出力なし）"
+        return {"counts": current, "delta": None, "log_line": line}
+    delta = {key: current[key] - value for key, value in previous.items()}
+    line = f"グラフ: ノード {delta['nodes']:+d}、型付きエッジ {delta['typed_edges']:+d}（前回の SQLite 出力との差）"
+    return {"counts": current, "delta": delta, "log_line": line}
+
+
 def main(*, capability=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("wiki", type=Path, help="wiki のディレクトリ")
@@ -1238,6 +1275,7 @@ def main(*, capability=None):
     parser.add_argument("--formats", default=",".join(DEFAULT_FORMATS),
                         help="出力する形式。jsonl、sqlite、graphml をカンマで区切る（既定: 3 つすべて）")
     parser.add_argument("--ontology", type=Path, help="オントロジーのファイル（既定: <wiki>/graph/ontology.yaml）")
+    parser.add_argument("--json", action="store_true", help="件数とログに追記できる文を JSON で出力する")
     localize_argparse(parser)
     args = parser.parse_args()
 
@@ -1267,6 +1305,7 @@ def main(*, capability=None):
     ontology = load_ontology(ontology_path)
 
     out_dir = scope.output.root if scope else args.out or (wiki / "graph")
+    previous = None
 
     # 同じ出力先の extract は 1 つずつ動かす。ロックを取ってからページを読むので、
     # 後から動いた extract の成果物が、先の extract の成果物と混ざらない。
@@ -1275,6 +1314,8 @@ def main(*, capability=None):
             guard = scope.output if scope else common.output_guard(wiki, out_dir)
             with common.extract_lock(out_dir, guard=guard):
                 common.remove_stale_temps(guard, out_dir, OUTPUT_NAMES)
+                if args.json and "sqlite" in formats:
+                    previous = previous_sqlite_counts(guard, out_dir / "graph.sqlite")
                 try:
                     pages = collect_pages(wiki)
                     diagnostics: list[dict] = []
@@ -1302,12 +1343,15 @@ def main(*, capability=None):
             print("成果物を開いているプロセスがあれば、閉じてからもう一度実行する。", file=sys.stderr)
         sys.exit(1)
 
-    print(f"ノード {len(nodes)} 個、エッジ {len(edges)} 本を抽出した → {out_dir}")
-    breakdown = defaultdict(int)
-    for e in edges:
-        breakdown[e["predicate"]] += 1
-    for pred, count in sorted(breakdown.items(), key=lambda x: (-x[1], x[0])):
-        print(f"  {ljust_display(pred, 20)} {count}")
+    if args.json:
+        print(json.dumps(extraction_summary(nodes, edges, previous), ensure_ascii=False))
+    else:
+        print(f"ノード {len(nodes)} 個、エッジ {len(edges)} 本を抽出した → {out_dir}")
+        breakdown = defaultdict(int)
+        for e in edges:
+            breakdown[e["predicate"]] += 1
+        for pred, count in sorted(breakdown.items(), key=lambda x: (-x[1], x[0])):
+            print(f"  {ljust_display(pred, 20)} {count}")
     if diagnostics:
         # 黙って捨てない。エッジにしなかった参照と、重なった node_id を知らせる。
         kinds = defaultdict(int)
