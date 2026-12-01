@@ -97,10 +97,51 @@ localhostForwarding=true
 `wsl --list --running` に稼働中のディストリビューションが表示されなくなってから、WSL を起動し直します。
 WSL を起動し直したら、Claude Code で `/wiki:browse` または Codex で `$wiki:info-hive browse` を実行します。
 閲覧サーバーはホストとポートを照合するので、表示された `http://127.0.0.1:…` の URL をそのまま Windows 側のブラウザで開きます。
-Windows 側で開けない場合は、WSL 内にブラウザがあれば、同じ URL を開いて閲覧サーバーが動いていることを確認します。
+Windows 側で開けない場合は、[WSL 内のブラウザ](#wsl-内のブラウザで日本語を表示入力する)で同じ URL を開き、閲覧サーバーが動いていることを確認します。
 
 `wsl --version` が 3.0.5.0 の環境で、Ubuntu 24.04 から起動した閲覧ページを Windows 版 Edge で表示できることを確認しました。
 `mirrored` モードでは `localhostForwarding` は使われません。その構成で閲覧できる場合は、そのまま使えます。[Microsoft Learn の WSL 設定](https://learn.microsoft.com/ja-jp/windows/wsl/wsl-config)
+
+#### WSL 内のブラウザで日本語を表示・入力する
+
+Ubuntu 24.04 の WSL 内で Linux 版の Google Chrome を使う場合は、WSLg で Chrome のウィンドウが開くことを確認します。[WSL で Linux GUI アプリを実行する](https://learn.microsoft.com/ja-jp/windows/wsl/tutorials/gui-apps)
+
+以下のパッケージを入れる前に、WSL のターミナルで `sudo apt update` を実行します。
+
+日本語が四角で表示される場合は、WSL 側に日本語フォントを入れます。
+
+```bash
+sudo apt install fonts-noto-cjk
+fc-list :lang=ja family
+```
+
+一覧に `Noto Sans CJK JP` などが出たら、Chrome を開き直して日本語のページを表示します。
+
+日本語を変換できない場合は、WSL のターミナルで IBus と Mozc を入れます。
+
+```bash
+sudo apt install ibus ibus-mozc
+ibus-daemon -drx
+ibus-setup
+```
+
+`ibus-setup` の「入力メソッド」で「日本語」の「Mozc」を追加します。IBus がセッションの D-Bus に接続できない場合は、`dbus-run-session -- bash` でシェルを開き、その中で `ibus-daemon` の起動からやり直します。
+
+WSL 側の Chrome は作業を保存してメニューから終了します。`pgrep -a -u "$(id -u)" -x chrome` に Chrome が残っていたら、使っていた Chrome の PID を確認し、`kill` で終了します。
+
+Chrome が停止したことを確認したら、IBus を起動したターミナルで Mozc を選び、Chrome を X11 で起動します。
+
+```bash
+ibus engine mozc-jp
+ibus engine
+GTK_IM_MODULE=ibus XMODIFIERS=@im=ibus google-chrome --ozone-platform=x11
+```
+
+`ibus engine` が `mozc-jp` を返したら、閲覧 URL を開きます。検索欄で日本語の変換候補が出て、確定した文字で検索できることを確認します。
+
+Mozc を選んでも英数字がそのまま入る場合は、Mozc の IBus 設定（通常は `~/.config/mozc/ibus_config.textproto`）の `active_on_launch` を `True` にします。Chrome を終了し、IBus の起動からやり直します。[Mozc の起動時の入力モード](https://github.com/google/mozc/blob/master/docs/configurations.md#activate-mozc-on-launch)
+
+WSL を起動し直した場合は、IBus の起動と Mozc の選択から繰り返します。Windows 側で閲覧 URL を開ける場合は、[Windows 側のブラウザ](#wsl-の閲覧-url-を-windows-で開く)で Windows の日本語入力を使えます。
 
 ### Claude Code CLI
 
