@@ -50,6 +50,7 @@ import wiki_mcp_common as common  # noqa: E402
 # 埋め込みの待ちが少ないときは、検索の前にその場で埋め込む。多いときは裏で埋め込み、語彙の結果と途中の
 # ベクトルで先に答える（初回の再埋め込みは長くかかる。ADR-0011）。
 INLINE_EMBED_LIMIT = 64
+QUERY_INDEX_WAIT_SECONDS = 2.0
 # 要求の本文の上限。mcp の既定（4 MiB）では、ベクトルつきの index_chunks が数百件で上限に当たる。
 # 127.0.0.1 だけで待ち受け、トークンを確かめるので、大きくしてよい。
 MAX_REQUEST_BYTES = 64 * 1024 * 1024
@@ -183,7 +184,7 @@ class State:
         self.lock = threading.Lock()
         self.wikis = {}
         self.chunks = {}
-        self.embedding = set()      # 裏で埋め込み中の wiki
+        self.embedding = {}         # 裏で埋め込み中の wiki と、その処理の完了を知らせる Event
         self.stopping = threading.Event()
         self.model_loading = False
         self.threads = []
@@ -237,7 +238,7 @@ class State:
         with self.lock:
             if index.root in self.embedding:
                 return
-            self.embedding.add(index.root)
+            finished = self.embedding[index.root] = threading.Event()
 
         def run():
             self.activity.bg(+1)
@@ -249,13 +250,14 @@ class State:
                 wiki_index.log(f"{index.root} の埋め込みに失敗した: {type(exc).__name__}: {exc}")
             finally:
                 with self.lock:
-                    self.embedding.discard(index.root)
+                    del self.embedding[index.root]
+                    finished.set()
                 self.activity.bg(-1)
         thread = threading.Thread(target=run, name="embed", daemon=True)
         self.threads.append(thread)
         thread.start()
 
-    def query_wiki(self, wiki, query, top, type, tags, since, per_page) -> dict:
+    def query_wiki(self, wiki, query, top, type, tags, since, per_page, wait_for_index=False) -> dict:
         import wiki_index
         index = self.wiki(wiki)
         index.refresh()
@@ -272,8 +274,21 @@ class State:
                 wiki_index.embed_pending(index.collection, embedder)
             elif pending:
                 self.start_background_embedding(index, embedder)
-        result = index.search(query, top=top, type=type, tags=tags, since=since, per_page=per_page,
-                              embedder=embedder)
+
+        finished = None
+        if wait_for_index and embedder is not None:
+            with self.lock:
+                finished = self.embedding.get(index.root)
+
+        def search():
+            return index.search(query, top=top, type=type, tags=tags, since=since, per_page=per_page,
+                                embedder=embedder)
+
+        result = search()
+        if finished is not None:
+            # 最初の検索が結果の件数を数える前に埋め込みが終わった場合も、検索自体をやり直す。
+            if finished.wait(QUERY_INDEX_WAIT_SECONDS) and not index.collection.pending_count():
+                result = search()
         if result["index"]["state"] == "embedding" and embedder is not None:
             warning = warning or "索引を埋め込んでいる途中なので、意味の検索は一部のセクションだけが対象"
         result["warning"] = warning
@@ -365,7 +380,7 @@ def build_app(state: State, token: str, port: int):
                     tags: list[str] | None = None, since: str | None = None, per_page: int = 2,
                     collection: str | None = None, query_tokens: list[str] | None = None,
                     docs: list[str] | None = None, max_distance: float | None = None,
-                    release_id: str | None = None) -> dict:
+                    release_id: str | None = None, wait_for_index: bool = False) -> dict:
         """wiki をハイブリッド検索（語彙の BM25 と埋め込み、RRF）し、セクション単位の証拠の行を返す。
 
         wiki には wiki のルートのパスを渡す。初期化された wiki（ルートに SCHEMA.md がある）でなければエラーになり、
@@ -374,6 +389,8 @@ def build_app(state: State, token: str, port: int):
         collection を渡すと、wiki ではなく index_chunks で入れたチャンクを検索する。そのときは query_tokens
         （index_chunks と同じ作り方のトークン）を渡し、docs で文書を絞り込める。
         公開版のある wiki は語彙検索で `release_id` を返す。同じ版で引用を取得するには get_page に渡す。
+        編集用 wiki では wait_for_index を指定すると、進行中の埋め込みを最大 2 秒待つ。索引がそろえば 1 回だけ
+        検索し直し、そろわなければ取得済みの結果を返す。公開版とコレクションには適用しない。
         """
         if top < 1 or per_page < 1:
             raise ToolError("top と per_page は 1 以上にする")
@@ -392,7 +409,7 @@ def build_app(state: State, token: str, port: int):
             release = resolve_publication(wiki_root(wiki), release_id)
             if release:
                 return search_publication(release, query, top, type, tags, since, per_page)
-            return state.query_wiki(wiki, query, top, type, tags, since, per_page)
+            return state.query_wiki(wiki, query, top, type, tags, since, per_page, wait_for_index)
         return await offload(run, wiki_index_fallback=True)
 
     @mcp.tool()

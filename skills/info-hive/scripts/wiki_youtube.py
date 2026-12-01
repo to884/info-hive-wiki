@@ -23,7 +23,7 @@ YouTube から来た文字（字幕、題名、チャンネルの名前、チャ
 サブコマンド:
     inspect --url <URL> --wiki <W> --raw-root <R> [--slug S] [--track T] [--json]
             ディスクに何も書かない。メタデータとトラックの一覧を取り、トラックが決まればその json3 をメモリに
-            取って source_sha256 を出す。置いてある raw との関係も返す。
+            取って source_sha256 を出す。推奨スラッグと置いてある raw との関係も返す。
     write   --url <URL> --wiki <W> --raw-root <R> --slug <S> --expect-sha256 <H> [--track T] [--new-version]
             [--json]
             選んだトラックの json3 を取り直し、ハッシュが H と同じときだけ raw を置く。
@@ -45,9 +45,11 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import stat
 import sys
 import time
+import unicodedata
 import urllib.parse
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -57,8 +59,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import wiki_captions as wc  # noqa: E402
 import wiki_initialized  # noqa: E402
 import wiki_youtube_url  # noqa: E402
+from wiki_browse_core import is_reserved_windows  # noqa: E402
 from wiki_fsguard import Refused, WriteGuard, external_raw_guard  # noqa: E402
-from wiki_pages import absolute_user_path, read_user_file, ref_values, resolve_raw  # noqa: E402
+from wiki_pages import absolute_user_path, read_user_file, ref_values, resolve_raw, walk_pages  # noqa: E402
 from wiki_raw import within  # noqa: E402
 from wiki_raw_roots import read_raw_roots, record_raw_root  # noqa: E402
 from wiki_text import localize_argparse, nfc  # noqa: E402
@@ -418,8 +421,28 @@ def recovery_for(wiki: Path, guard: WriteGuard, target: Path, video_id: str,
             "summary": summary.relative_to(wiki).as_posix()}
 
 
+def missing_raw_recoveries(wiki: Path, guard: WriteGuard, video_id: str, rendered_sha: str) -> list[dict]:
+    """推奨名の決定前に、以前の保存名で原本が欠けている要約を探す。"""
+    candidates = []
+    for page in walk_pages(wiki).files:
+        directory, _, filename = page.rel.rpartition("/")
+        if directory != "sources":
+            continue
+        target = guard.root / filename
+        try:
+            if guard.file_info(target) is not None:
+                continue
+        except (OSError, Refused):
+            continue
+        recovery = recovery_for(wiki, guard, target, video_id, rendered_sha, None)
+        if recovery is not None:
+            candidates.append(recovery)
+    return candidates
+
+
 def relations(wiki: Path, raw_root: Path, video_id: str, sha: str | None, slug: str | None,
-              *, guard: WriteGuard | None = None, rendered_sha: str | None = None) -> dict:
+              *, guard: WriteGuard | None = None, rendered_sha: str | None = None,
+              discover_recovery: bool = False) -> dict:
     if guard is None:
         try:
             guard = WriteGuard(raw_root)
@@ -467,6 +490,13 @@ def relations(wiki: Path, raw_root: Path, video_id: str, sha: str | None, slug: 
                         out["recovery"] = recovery_for(wiki, guard, target, video_id, rendered_sha, None)
                 except Refused:
                     pass
+        if discover_recovery and not same and not out.get("recovery") and rendered_sha:
+            candidates = missing_raw_recoveries(wiki, guard, video_id, rendered_sha)
+            if len(candidates) == 1:
+                out["recovery"] = candidates[0]
+                out["slug_state"] = "slug_taken"
+            elif candidates:
+                out["recovery_candidates"] = candidates
     out["_same"] = same
     out["_different"] = [r for r in found if not (sha and r["sha"] == sha)]
     return out
@@ -480,6 +510,13 @@ def check_slug(slug: str) -> None:
         raise Fail(f"スラッグに使えない文字がある: {slug!r}")
     if any(ord(c) < 32 for c in slug):
         raise Fail("スラッグに制御文字がある")
+
+
+def title_slug(title: str, video_id: str) -> str:
+    title = unicodedata.normalize("NFKC", title).lower()
+    title = re.sub(r"(?<=[a-z])[\W_]+(?=[a-z0-9])|(?<=[0-9])[\W_]+(?=[a-z])", "-", title)
+    slug = re.sub(r"[^\w-]|_", "", title).strip("-")[:60].rstrip("-")
+    return slug if slug and not is_reserved_windows(slug) else "youtube-" + video_id.lower()
 
 
 def publish(guard: WriteGuard, target: Path, data: bytes) -> bool:
@@ -567,7 +604,7 @@ def video_of(url: str) -> wiki_youtube_url.YouTubeURL:
     return found
 
 
-def take(url: str, requested: str | None) -> dict:
+def take(url: str, requested: str | None, *, recommend: bool = False) -> dict:
     """メタデータを取り、トラックを選び、json3 を取って raw を作る（ディスクには書かない）。"""
     found = video_of(url)
     notes = []
@@ -580,7 +617,20 @@ def take(url: str, requested: str | None) -> dict:
         if not tracks:
             raise Fail("字幕がない（投稿者の字幕も、元の言語の自動字幕もない）。字幕を .md か .txt にして raw/ に"
                        "置く方法で取り込む", 2, {"warnings": s.warnings()})
-        track, lang, reason = select_track(tracks, info.get("language"), requested)
+        language = info.get("language")
+        track, lang, reason = select_track(tracks, language, requested)
+        if track is None and lang is None and requested is None and recommend:
+            # 話された言語が決まらないときも、保存前に比較できる候補を 1 つ取る。
+            matches = []
+            if isinstance(language, str) and language:
+                matches = ([t for t in tracks if t.lang.lower() == language.lower()]
+                           or [t for t in tracks if primary(t.lang) == primary(language)])
+            original = [t for t in tracks if t.kind == "asr"]
+            candidates = matches or original
+            if candidates:
+                track, lang, _ = select_track(tracks, language, candidates[0].id)
+                selected_by = "動画の言語メタデータに近いトラック" if matches else "元の言語の自動字幕"
+                reason += f"。{selected_by}を候補にした"
         result = {
             "video_id": found.video_id, "url": found.canonical,
             "title": wc.flatten(str(info.get("title") or "")),
@@ -626,13 +676,18 @@ def cmd_inspect(args) -> int:
         raise Fail(f"raw のルートがない: {raw_root}")
     if args.slug is not None:
         check_slug(args.slug)
-    result = take(args.url, args.track)
+    result = take(args.url, args.track, recommend=True)
     if result["track"] is None:
         result["status"] = "track_undecided"
         return emit(args, result, 3)
     raw_sha = hashlib.sha256(result["_raw"].encode("utf-8")).hexdigest()
-    rel = relations(wiki, raw_root, result["video_id"], result["source_sha256"], args.slug, rendered_sha=raw_sha)
+    slug = args.slug or title_slug(result["title"], result["video_id"])
+    rel = relations(wiki, raw_root, result["video_id"], result["source_sha256"], slug, rendered_sha=raw_sha,
+                    discover_recovery=args.slug is None)
     result.update({k: v for k, v in rel.items() if not k.startswith("_")})
+    if args.slug is None and result.get("recovery"):
+        slug = Path(result["recovery"]["raw_path"]).stem
+    result["suggested_slug"] = slug
     result["status"] = "ready"
     return emit(args, result, 0)
 
