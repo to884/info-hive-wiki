@@ -1,8 +1,14 @@
+# /// script
+# requires-python = ">=3.12,<3.15"
+# dependencies = ["pyyaml==6.0.3"]
+# ///
 """wiki の版と引用先を、取得した本文またはその指紋と照合する。"""
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import date
 import argparse
+from importlib.util import find_spec
 import json
 import sys
 import string
@@ -13,7 +19,8 @@ from urllib.request import url2pathname
 
 from wiki_apply import digest, encoded, view_info
 from wiki_mcp_common import CHECKED_QUERY_TOOLS as READERS
-from wiki_pages import clean_link_target, is_page_path, iter_page_files, new_parser, read_user_file, walk_index_files
+from wiki_pages import (clean_link_target, is_page_path, iter_page_files, new_parser, page_text,
+                        read_user_bytes, read_user_file, walk_index_files)
 from wiki_search import parse_frontmatter
 from wiki_text import posix_rel
 from wiki_initialized import NotInitialized, resolve as initialized_wiki
@@ -41,6 +48,7 @@ class Verdict:
     passed: bool = False
     missing: list[str] = field(default_factory=list)
     reason: str = "版・規約・索引の読み取り順を確認できませんでした。"
+    freshness: str = ""
 
 
 def same(value, path):
@@ -129,7 +137,7 @@ def citation_paths(answer, root, *, include_records=False):
         yield cite, matches[0] if len(matches) == 1 else None
 
 
-def texts(root, calls, *, get_page, release):
+def texts(root, calls, *, get_page, release, evidence=None):
     """本文と規約・索引の全行が、どの応答で初めてそろったかを返す。"""
     complete = {}
     received = defaultdict(set)
@@ -147,7 +155,8 @@ def texts(root, calls, *, get_page, release):
                 path = article(root, call.args.get("file_path"), relative=False)
             if path is None:
                 continue
-            lines = read_user_file(call.args["file_path"], root).splitlines()
+            text = read_user_file(call.args["file_path"], root)
+            lines = text.splitlines()
             for line in call.body.splitlines():
                 match = NUMBERED.match(line)
                 if match:
@@ -156,6 +165,8 @@ def texts(root, calls, *, get_page, release):
                         received[path].add(number)
             if lines and len(received[path]) == len(lines):
                 complete.setdefault(path, call)
+                if evidence is not None:
+                    evidence.setdefault(path, text)
         elif call.name == PREFIX + "list_index" and not call.args.get("name"):
             if response.get("index") == read_user_file(index, root):
                 complete.setdefault(index, call)
@@ -164,10 +175,54 @@ def texts(root, calls, *, get_page, release):
             body = response.get("body")
             if path is None or not isinstance(body, str) or not body.strip():
                 continue
-            _, expected = parse_frontmatter(read_user_file(root / response["rel_path"], root))
+            raw = read_user_bytes(root / response["rel_path"], root)
+            query_receipt = response.get("query_receipt")
+            if not isinstance(query_receipt, dict) or query_receipt.get("file_sha256") != digest(raw):
+                continue
+            text = page_text(raw)
+            _, expected = parse_frontmatter(text)
             if body.strip() == expected.strip():
                 complete.setdefault(path, call)
+                if evidence is not None:
+                    evidence.setdefault(path, text)
     return complete
+
+
+def freshness_note(root, evidence):
+    """全文を照合した記事から、未決・提案と記録された根拠の更新日を示す。"""
+    frontmatter = parse_frontmatter
+    has_yaml = find_spec("yaml") is not None
+    if evidence and has_yaml:
+        from wiki_graph_extract import parse_frontmatter as frontmatter
+
+    lines = []
+    for path, text in evidence.items():
+        rel_path = path.relative_to(root).as_posix()
+        if not is_page_path(rel_path, native=True):
+            continue
+        meta, _ = frontmatter(text)
+        if not has_yaml and "graph" in meta:
+            raise ValueError("引用記事のグラフを確認できません。照合を `uv run --script` で実行してください。")
+        pending = []
+        graph = meta.get("graph")
+        if isinstance(graph, dict) and graph.get("node_type") == "open_question":
+            pending.append("未決事項")
+        if meta.get("status") == "proposed":
+            pending.append("提案中")
+        if not pending:
+            continue
+        updated = meta.get("updated")
+        try:
+            if date.fromisoformat(updated).isoformat() != updated:
+                updated = None
+        except (ValueError, TypeError):
+            updated = None
+        recorded = f"更新日 {updated}" if updated else "更新日不明"
+        page = clean_link_target(rel_path)
+        lines.append(f"- [[{page}]]（{'・'.join(pending)}、{recorded}）")
+    if not lines:
+        return ""
+    return "根拠に未決・提案の記録が含まれます。その後の決定を確認してください。\n\n" + "\n".join(lines) + "\n\n"
 
 
 def verify(wiki, calls, answer, tools):
@@ -223,7 +278,8 @@ def verify(wiki, calls, answer, tools):
     get_page = "get_page" in tools
     if not get_page and any(c.name == PREFIX + "get_page" and c.ok for c in data_calls):
         return Verdict(reason="get_page の登録状況を確認できませんでした。")
-    complete = texts(root, data_calls, get_page=get_page, release=release)
+    evidence = {}
+    complete = texts(root, data_calls, get_page=get_page, release=release, evidence=evidence)
     schema = complete.get(root / "SCHEMA.md")
     index = complete.get(root / "index.md")
     if not schema or not index or index.start <= schema.end:
@@ -243,9 +299,11 @@ def verify(wiki, calls, answer, tools):
               if path not in {root / "SCHEMA.md", root / "index.md"} and call.start > index.end}
     missing = []
     used = []
+    cited = {}
     for cite, path in citation_paths(answer, root):
         if path in bodies:
             used.append(bodies[path])
+            cited[path] = evidence[path]
         else:
             missing.append(cite)
     if missing:
@@ -259,12 +317,17 @@ def verify(wiki, calls, answer, tools):
     current = view_info(wiki, release)
     if current.get("release_id") != release or not same(current.get("read_root"), root):
         return Verdict(reason="回答時点で同じ版を確認できませんでした。")
-    return Verdict(passed=True, reason="")
+    try:
+        freshness = freshness_note(root, cited)
+    except ValueError as exc:
+        return Verdict(reason=str(exc))
+    return Verdict(passed=True, reason="", freshness=freshness)
 
 
-def page_receipt(wiki, rel_path, release_id, body, meta):
+def page_receipt(wiki, rel_path, release_id, body, meta, *, file_sha256):
     return {"wiki": str(Path(wiki).resolve()), "rel_path": posix_rel(rel_path), "release_id": release_id,
-            "body_sha256": digest(body.encode("utf-8")), "meta_sha256": digest(encoded(meta))}
+            "body_sha256": digest(body.encode("utf-8")), "meta_sha256": digest(encoded(meta)),
+            "file_sha256": file_sha256}
 
 
 def query_basis(wiki, release_id=None):
@@ -292,11 +355,13 @@ def query_page(wiki, name, release_id=None):
                and not any(component.startswith(".") for component in target.parts)))
     if not record and not is_page_path(target.as_posix(), native=True):
         raise ValueError(f"引用の対象を見つけられない: {name}")
-    meta, body = parse_frontmatter(read_user_file(candidate, root))
+    raw = read_user_bytes(candidate, root)
+    meta, body = parse_frontmatter(page_text(raw))
     if view_info(wiki, opened["release_id"]) != opened:
         raise ValueError("本文を読んだ版を確認できません")
     return {"meta": meta, "body": body,
-            "query_receipt": page_receipt(wiki, target.as_posix(), opened["release_id"], body, meta)}
+            "query_receipt": page_receipt(wiki, target.as_posix(), opened["release_id"], body, meta,
+                                          file_sha256=digest(raw))}
 
 
 def search_notice(question, searches, release_id):
@@ -356,12 +421,16 @@ def check_answer(wiki, request):
     root = Path(basis["read_root"]).resolve()
     supplied = {encoded(item) for item in pages if isinstance(item, dict)}
     missing = []
+    cited = {}
     for cite, path in citation_paths(answer, root, include_records=True):
         if path is not None:
             rel = path.relative_to(root).as_posix()
-            meta, body = parse_frontmatter(read_user_file(path, root))
-            current = page_receipt(wiki, rel, release, body, meta)
+            raw = read_user_bytes(path, root)
+            text = page_text(raw)
+            meta, body = parse_frontmatter(text)
+            current = page_receipt(wiki, rel, release, body, meta, file_sha256=digest(raw))
             if encoded(current) in supplied:
+                cited[path] = text
                 continue
         missing.append(cite)
     if missing:
@@ -377,7 +446,7 @@ def check_answer(wiki, request):
         return f"**信頼度（confidence）: {levels[position]}**"
 
     answer = re.sub(r"\{\{confidence:([0-9]+)\}\}", format_level, answer)
-    return {"status": "checked", "answer": answer,
+    return {"status": "checked", "answer": freshness_note(root, cited) + answer,
             "search_note": search_notice(question, searches, release), "confidence": levels}
 
 
