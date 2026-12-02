@@ -568,12 +568,22 @@ def main(argv=None) -> int:
     parser.add_argument("plugin_root", nargs="?", type=Path, default=None,
                         help="プラグインのルート（commands/ と .claude-plugin/ がある場所）。省くとスクリプトの置き場所から求める")
     parser.add_argument("--json", action="store_true", help="Markdown ではなく JSON で出力する")
-    parser.add_argument("--command", metavar="NAME", default=None,
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--command", metavar="NAME", default=None,
                         help="このコマンドの詳しいヘルプを出す（query、/wiki:query、wiki:query のどれでもよい）。"
                              "省くか空なら一覧を出す。- で始まる値は --command=VALUE の形で渡す")
+    source.add_argument("--command-file", metavar="PATH", type=Path,
+                        help="コマンド名を UTF-8 のテキストファイルから読む")
     localize_argparse(parser)
     args = parser.parse_args(argv)
 
+    raw = args.command
+    if args.command_file is not None:
+        try:
+            raw = args.command_file.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeError) as exc:
+            print(f"引数のファイルを読めない: {exc}", file=sys.stderr)
+            return 1
     root = (args.plugin_root or default_plugin_root()).resolve()
     plugin = plugin_name(root)
     commands, warnings = collect_commands(root, plugin)
@@ -582,8 +592,8 @@ def main(argv=None) -> int:
     if not commands:
         print(f"コマンドが見つからない: {root / 'commands'}", file=sys.stderr)
         return 1
-    if args.command is not None and args.command.strip():
-        return show_command(root, plugin, commands, args.command, args.json)
+    if raw is not None and raw.strip():
+        return show_command(root, plugin, commands, raw, args.json)
     if args.json:
         print(json.dumps(commands, ensure_ascii=False, indent=2))
     else:

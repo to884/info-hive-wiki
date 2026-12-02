@@ -881,6 +881,20 @@ def destination_src(raw: str) -> str:
     return _SRC_PARSER.normalizeLink(_parser()[1].unescapeAll(raw))
 
 
+def level_two_sections(text: str) -> dict[str, list[str]]:
+    """最上位の第2見出しを、配下の Markdown ごとに集める。"""
+    lines = text.splitlines()
+    tokens = new_parser().parse(text)
+    positions = [(token.tag, token.map[0], tokens[i + 1].content.strip()) for i, token in enumerate(tokens)
+                 if token.type == "heading_open" and token.level == 0 and token.tag in {"h1", "h2"}]
+    sections = {}
+    for i, (tag, start, title) in enumerate(positions):
+        if tag == "h2":
+            end = positions[i + 1][1] if i + 1 < len(positions) else len(lines)
+            sections.setdefault(f"## {title}", []).append("\n".join(lines[start:end]).rstrip())
+    return sections
+
+
 def new_parser():
     """本文を読むパーサーを新しく作る（同梱の markdown-it-py、commonmark、生の HTML は無効、表は有効）。
 

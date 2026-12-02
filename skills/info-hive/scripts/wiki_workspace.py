@@ -173,24 +173,35 @@ def load_workspace(root: Path, guide_path: Path | None = None, guide: dict | Non
                      guide_path=guide_path, guide=guide, warnings=found)
 
 
+def _configuration_exists(path: Path) -> bool:
+    """設定がない場合と、読めない・形式が違う場合を区別する。"""
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise WorkspaceError(f"設定の有無を調べられない: {path}: {exc}") from exc
+    return True
+
+
 def find_workspace(start: Path | None = None) -> Workspace | None:
     """start から親へさかのぼって作業領域を探す。見つからなければ None。"""
     here = Path(start) if start is not None else Path.cwd()
     here = here.resolve()
     for directory in (here, *here.parents):
         guide_path = directory / GUIDE_NAME
-        if guide_path.is_file():
+        if _configuration_exists(guide_path):
             guide = read_json(guide_path)
             warnings = check_guide(guide, guide_path)
             target = guide["workspace"]
             root = directory if target in (".", "./") else directory / check_relative(target, "workspace")
-            if not (root / CONFIG_DIR / CONFIG_NAME).is_file():
+            if not _configuration_exists(root / CONFIG_DIR / CONFIG_NAME):
                 raise WorkspaceError(
                     f"案内のファイル {guide_path} が指す作業領域に設定がない: "
                     f"{root / CONFIG_DIR / CONFIG_NAME}"
                 )
             return load_workspace(root, guide_path, guide, warnings)
-        if (directory / CONFIG_DIR / CONFIG_NAME).is_file():
+        if _configuration_exists(directory / CONFIG_DIR / CONFIG_NAME):
             return load_workspace(directory)
     return None
 
@@ -302,12 +313,130 @@ def default_wiki_or_exit(start: Path | None = None) -> Path:
 WIKI_DEFAULT_HELP = "wiki のディレクトリ（既定: 作業領域の設定の dirs.wiki。設定がなければ ./wiki）"
 
 
+def resolve_target(start: Path, candidates: dict | None = None, *, project_only=False, require_raw=False) -> dict:
+    """指示から得た候補を順位順に照合し、選んだ wiki に対応する raw を返す。"""
+    import wiki_initialized
+
+    order = ("explicit", "project", "global")
+    if candidates is None:
+        candidates = {}
+    if not isinstance(candidates, dict) or set(candidates) - set(order):
+        raise WorkspaceError("対象候補のキーは explicit、project、global のいずれかにしてください")
+    values = {}
+    for origin in order:
+        item = candidates.get(origin, {})
+        if (not isinstance(item, dict) or set(item) - {"wiki", "raw", "scope"}
+                or item.get("scope") not in (None, *KINDS)):
+            raise WorkspaceError(f"対象候補の形式が違います: {origin}")
+        paths = {}
+        for role in ("wiki", "raw"):
+            value = item.get(role)
+            if value is not None:
+                path = Path(value).expanduser() if isinstance(value, str) else None
+                if path is None or not path.is_absolute() or ".." in path.parts:
+                    raise WorkspaceError(f"対象候補には .. を含まない絶対パスを指定してください: {origin}.{role}")
+                paths[role] = path
+        if origin != "explicit" and "raw" in paths and "wiki" not in paths:
+            raise WorkspaceError(f"raw の候補には対応する wiki も指定してください: {origin}")
+        values[origin] = {**paths, "scope": item.get("scope")}
+
+    start = Path(start).absolute()
+    origins = ("explicit", "project") if project_only else order
+    origin = next((name for name in origins if "wiki" in values[name]), None)
+    wiki = values[origin]["wiki"] if origin else None
+    raw = values["explicit"].get("raw")
+    warnings = []
+    try:
+        workspace = find_workspace(start)
+    except WorkspaceError as exc:
+        if wiki is None:
+            raise
+        warnings.append(str(exc))
+        workspace = None
+    project_default = workspace is None and not warnings
+    default_wiki = start / "wiki"
+    configured = workspace.dir("wiki") if workspace else default_wiki
+    if wiki is None:
+        if configured is None:
+            raise WorkspaceError(f"dirs.wiki を null にはできない: {workspace.config_path}")
+        wiki, origin = configured, "workspace" if workspace else "default"
+    selected = wiki.resolve()
+    matching = [values[name] for name in order if "wiki" in values[name] and values[name]["wiki"].resolve() == selected]
+    scopes = {item["scope"] for item in matching if item["scope"] is not None}
+    if raw is None:
+        raw = next((item["raw"] for item in matching if "raw" in item), None)
+    if workspace:
+        warnings.extend(workspace.warnings)
+    if configured is not None and configured.resolve() == selected:
+        if workspace:
+            scopes.add(workspace.kind)
+            if raw is None:
+                raw = workspace.dir("raw")
+
+    # ユーザー用の設定は作業ディレクトリの親にない場合がある。
+    home = user_workspace_root().absolute()
+    user_config = home / CONFIG_DIR / CONFIG_NAME
+    if workspace is None or workspace.config_path != user_config:
+        try:
+            if _configuration_exists(user_config):
+                user = load_workspace(home)
+                user_wiki, user_raw = user.dir("wiki"), user.dir("raw")
+            else:
+                user_wiki, user_raw = home / "wiki", home / "raw"
+        except WorkspaceError as exc:
+            warnings.append(str(exc))
+            user_wiki, user_raw = None, None
+            if (home / "wiki").resolve() == selected:
+                project_default = False
+        if user_wiki is not None and user_wiki.resolve() == selected:
+            scopes.add("user")
+            if raw is None:
+                raw = user_raw
+
+    if project_default and default_wiki.resolve() == selected and "user" not in scopes:
+        scopes.add("project")
+        if raw is None:
+            raw = start / "raw"
+
+    scope = next(iter(scopes)) if len(scopes) == 1 else None
+    if project_only and scope != "project":
+        raise WorkspaceError("書き出し元をプロジェクトの wiki として明示してください")
+    finding = wiki_initialized.check(wiki)
+    result = {"status": "ready", "wiki": str(wiki), "raw": str(raw) if raw is not None else None,
+              "scope": scope, "origin": origin, "warnings": warnings}
+    if finding is not None:
+        result.update(status="uninitialized" if finding.certain else "unverified",
+                      reason=finding.kind, message=finding.message)
+        if finding.certain and scope is not None:
+            result["init_command"] = "/wiki:init --user" if scope == "user" else "/wiki:init"
+    elif require_raw and raw is None:
+        result.update(status="needs_raw", message="選んだ wiki に対応する raw の絶対パスを指定してください")
+    return result
+
+
 def _main(argv: list[str] | None = None) -> int:
     """`python wiki_workspace.py [--start DIR]` で、見つかった作業領域と wiki の場所を JSON で出力する。"""
     import argparse
     parser = argparse.ArgumentParser(description="作業領域の設定を探し、wiki の既定の場所を出力する。")
     parser.add_argument("--start", type=Path, default=None, help="探し始めるディレクトリ（既定: カレントディレクトリ）")
+    parser.add_argument("--resolve", action="store_true", help="wiki と raw の対象を照合する")
+    parser.add_argument("--target-file", type=Path, help="明示値と指示から得た候補の JSON")
+    parser.add_argument("--require-raw", action="store_true", help="対応する raw の指定も求める")
+    parser.add_argument("--project-only", action="store_true", help="書き出し元をプロジェクトに限定する")
     args = parser.parse_args(argv)
+    if args.resolve:
+        try:
+            candidates = read_json(args.target_file) if args.target_file else None
+            if args.target_file and not isinstance(candidates, dict):
+                raise WorkspaceError("対象候補を JSON オブジェクトで指定してください")
+            result = resolve_target(args.start or Path.cwd(), candidates, project_only=args.project_only,
+                                    require_raw=args.require_raw)
+        except (OSError, ValueError, RuntimeError, WorkspaceError) as exc:
+            result = {"status": "error", "message": str(exc)}
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0 if result["status"] == "ready" else 1
+    if args.target_file or args.project_only or args.require_raw:
+        parser.error("対象候補の引数には --resolve が必要です")
     try:
         workspace = find_workspace(args.start)
         wiki = default_wiki_dir(args.start)

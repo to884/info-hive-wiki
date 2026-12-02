@@ -10,6 +10,16 @@
 
 ## 手順 1: raw ソースを置く
 
+`python "<skill-root>/scripts/wiki_raw_ingest.py" route --source="<利用者の引数>"` に入力を 1 個の引数として渡し、返された `kind` で手順を選ぶ。
+
+- `session` と `session_file` はセッションの取り込みに進む。JSONL をセッションの記録と認められなければ止まり、通常の資料として読むには利用者の明示の依頼を得る。
+- `pdf` は rag が使えれば PDF の登録へ、使えなければローカル資料の保存へ進む。
+- `youtube` は YouTube の動画の取り込みへ進む。`has_list` が真ならその動画だけを取ると伝える。`youtube_other` は理由を伝えて止まる。
+- `web` は Web raw の W1〜W8 を経て本文を読む。`local` はローカル資料か、利用者が直接渡したテキストとして保存する。
+- `missing` は資料の指定を受けてから続ける。
+
+既存のローカル資料の保存名は `suggested_name`、要約ページのスラッグは `suggested_slug` を使う。wiki 固有の規約や明示された名前があればそちらを使う。別案が必要なときや保存先と競合したときは、別名を決めてから保存する。
+
 ### PDF と rag の連携
 
 `rag` の MCP ツールが使える場合、PDF は原本の場所に置いたまま登録する。先に `python "<skill-root>/scripts/wiki_raw_ingest.py" pdf --wiki "<WIKI_ROOT>" --raw-root "<RAW_ROOT>" --source "<指定された PDF>"` を実行する。失敗したら理由を伝えて止まる。成功したら `register_pdf(wiki_root, source, source_page, title)` を呼ぶ。
@@ -29,15 +39,13 @@ OCR 方針を指定した場合は、応答の `ocr_mode` が指定と一致す�
 `failed` の理由を直した後は `retry_job` を使う。再試行では登録時の全体設定と、ジョブに明示した PDF の OCR 指定を使う。OCR 方針が原因のとき（`off` で OCR が必要なページがあった、など）は、対象の PDF を別の `ocr_mode` で新しく登録する。`cancelled` は明示的な依頼なしに再試行しない。`failed` のときも、`result.page_report` があれば、失敗するまでに判定したページの番号を伝える（`lists.pending` は、判定まで済んで本文が決まらなかったページ）。
 
 `completed` になったら、OCR 方針の変更だけを依頼された場合は、索引化の結果と確認待ちのページ（`result.page_report.lists["review:pending"]`）を伝えて終了する。それ以外は手順 2 の「PDF を読む」に従い、`result.page_report` の有無に応じたページの確認と本文の読み込みを済ませてから、手順 3 以降へ進む。
-ソースの要約ページには `raw: "<result.raw>"`、`raw_sha256: "<result.sha256>"`、`rag_job_id: "<job_id>"` を書く。
-`result.raw` は `/` 区切りの絶対パス（Windows では `C:/Books/本.pdf`）で、`result.sha256` は PDF の内容の SHA-256 である。
-値の中の `\` は `\\`、`"` は `\"` と書く（`page-conventions.md` の frontmatter の決まり）。
+`new-source --raw` に `result.raw`（`/` 区切りの絶対パス）と `result.sha256` を渡し、`--rag-job-id` にジョブ ID を指定する。
 別の PC では PDF の場所が違うことがある。同じ PDF を取り込み直すと、`raw_sha256` で同じ出典と分かる。
 rag が使えない場合は、下の通常手順を使える。ただし RAG 連携を求められた場合は rag の有効化を案内し、索引化済みとは報告しない。
 
 ### 通常のソース
 
-ローカルのファイルやディレクトリは `python "<skill-root>/scripts/wiki_raw_ingest.py" save --wiki "<WIKI_ROOT>" --raw-root "<RAW_ROOT>" --source "<資料のパス>" --name "<保存名>"` で保存する。raw の根にすでに置かれた資料は、`--source` にそのパスを渡し、`--name` を省く。外にあるリンクの資料は先の中身を写す。wiki 記事や、その位置で使う raw にリンクがあれば、理由を伝えて止まる。保存直後に中断したときは、保存済みの原本を確かめて `save` の `--source` に指定すれば再開できる。ファイルの保存名は次の規則でスラッグにし、元の拡張子を付ける。
+ローカルのファイルやディレクトリは `python "<skill-root>/scripts/wiki_raw_ingest.py" save --wiki "<WIKI_ROOT>" --raw-root "<RAW_ROOT>" --source "<資料のパス>" --name "<保存名>"` で保存する。raw の根にすでに置かれた資料は、`--source` にそのパスを渡し、`--name` を省く。外にあるリンクの資料は先の中身を写す。wiki 記事や、その位置で使う raw にリンクがあれば、理由を伝えて止まる。保存直後に中断したときは、保存済みの原本を確かめて `save` の `--source` に指定すれば再開できる。保存名は `route` の `suggested_name` を使う。利用者や wiki の規約に従って別名を指定するときは、次の規則でスラッグを付ける。
 
 - 日本語を使ってよい。題名が日本語のソースは、日本語のスラッグにするのを基本にする。英語の固有名詞や技術用語は英語のままでよい。
 - 英字は小文字にし、英単語の間はハイフンでつなぐ。
@@ -367,28 +375,13 @@ rag の抽出の識別は分からないので、rag の本文が `wiki_pdf.py` 
 
 [共通の書く段](write-workflow.md) を始める。手順 5〜9 のページは `new`・`edit` が返した下書きに用意し、ページ・索引・取り込みのログを同じ計画で適用する。
 
-`wiki/sources/<source-slug>.md` を作成する。ページのテンプレート（`assets/page.md.template`）を出発点にする。frontmatter には、少なくとも次の項目を入れる。
+既定のソースの要約ページは `new-source` で下書きを作る。返された `path` に本文を書き、タグと関連するスラッグなどを補う。`authors` には資料で確認できた著者名を 1 人・1 組織ずつ書く。著者が分からない場合は欄を省く。`rel_path` は索引の登録に使う。
 
-```yaml
----
-type: "source"
-title: "ソースの元の題名"
-authors: ["著者名"]
-url: "https://..."
-raw: "<raw_ref>"
-raw_sha256: "<raw_sha256>"
-ingested: 2026-04-15
-created: 2026-04-15
-updated: 2026-04-15
-tags: ["tag1", "tag2"]
-entities: ["エンティティのスラッグ1", "エンティティのスラッグ2"]
-concepts: ["コンセプトのスラッグ1", "コンセプトのスラッグ2"]
----
+```text
+python "<skill-root>/scripts/wiki_apply.py" new-source --apply-dir "<D>" --title "<ソースの題名>" --slug "<保存名に合わせたスラッグ>" --raw "<raw_ref>" "<raw_sha256>"
 ```
 
-`url` は、ソースに URL があるときだけ書く。frontmatter のリストの値は、そのままのスラッグにする。`[[wikilink]]` の書き方は本文で使い、YAML では使わない。キーと `type` の値は英語で書き、キーのあとのコロンとリストの区切りは半角にする（全角の「：」や「、」は lint が指摘する）。文字列の値は、配列の要素も含めて二重引用符で囲む。日付は `YYYY-MM-DD` の形で書き、囲まない。
-
-通常のソースでは、`raw` に `save` の `raw_ref`、`raw_sha256` に同じ出力の版を写す。派生版を読んだ場合は原本・派生版の順で、`raw` と `raw_sha256` の両方に配列で書く。
+`--slug` を省くと題名から既定のスラッグを作る。原本と UTF-8 派生版を使った場合はその順で `--raw` を繰り返す。出典 URL があれば `--url` を、rag の PDF は `--rag-job-id`、セッションは `--session-id` を指定する。日付を指定する場合は `--date YYYY-MM-DD` を使う。Python が文字列を引用・エスケープし、日付を入れる。既存の要約ページの更新は `edit`、独自の種類や配置を使う wiki は通常の `new` を使う。
 
 本文には、LLM がまとめたソースの要約を書く。主な主張、必要なら方法論、結論、未解決の問いを書く。ソース全体を言い換えてはならない。それでは要約の意味がない。将来のクエリで、raw ファイルを読み直さずに済むだけの内容をとらえた要約を目指す。
 
@@ -467,7 +460,7 @@ concepts: ["コンセプトのスラッグ1", "コンセプトのスラッグ2"]
 
 ## 手順 8: インデックスを更新する
 
-新しいページの項目を `index-add --file index.md` または該当する分割されたインデックスで登録する。各項目は1行で、ページへの wikilink と1文の要約からなる。要約は短くする。インデックスは安く読めるように作ってあり、肥大化したインデックスは、インデックスを先に読むという方針を台なしにする。
+`prepare-ingest` に題名と、新規ページごとの `--summary "<相対パス>" "<1 行の要約>"` を渡す。ログの補足は `--line "<補足>"` を繰り返す。Python が下書きの `type` から既定の索引を選び、索引と取り込みログを登録して差分と指紋を返す。新規ページの frontmatter に表記上の指摘があれば、同じ出力で確認する。新規ページを追加したり `type` を変えたりしたときは、同じ計画で `prepare-ingest` を実行して案を差し替える。差分を承認してから適用する。分割先や分類を独自に決めた wiki で索引が一意に決まらない場合は、共通の書く段の `index-add` と `log-entry --op ingest` で行き先を指定する。
 
 この更新で `index.md` が 300 行を超えたら、それはインデックスを分割する合図である。構成をよく把握している今のうちに分割する。手順は `scaling-playbook.md` を参照。
 

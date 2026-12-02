@@ -1114,8 +1114,8 @@ class WikiIndex:
         if found.state != "ok":
             return None
         text = found.path.read_text(encoding="utf-8-sig")
-        _meta, body = wiki_search.parse_frontmatter(text)
-        return {"slug": match["slug"], "rel_path": match["rel_path"], "meta": match["meta"], "body": body,
+        meta, body = wiki_search.parse_frontmatter(text)
+        return {"slug": match["slug"], "rel_path": match["rel_path"], "meta": meta, "body": body,
                 "links": match["links"], "link_warnings": list(self.link_warnings),
                 "sections": [{"section_index": s["section_index"], "heading_path": s["heading_path"],
                               "level": s["level"]} for s in match["sections"]]}

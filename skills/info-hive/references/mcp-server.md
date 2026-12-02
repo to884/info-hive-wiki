@@ -34,6 +34,7 @@ wiki のプラグインは、検索のためのローカルの MCP サーバー�
 | --- | --- |
 | `view` | wiki の読み取り先 `read_root` と公開版 ID を返す。ライブの ID は `null` |
 | `query` | ハイブリッド検索（BM25 と埋め込みを RRF で融合）。結果の形は `wiki_search.py --json` と同じ |
+| `resolve_target` | 指定と作業領域の設定から対象 wiki と raw を決める |
 | `get_page` | 1 ページの frontmatter（日本語の別名のキーを英語にそろえたもの）と本文 |
 | `list_index` | `index.md` の本文と `indexes/` の一覧。`name` を渡すと `indexes/` のそのファイル |
 | `lint` | 構造の lint（`wiki_lint.py --json` と同じ結果）と、オントロジーがあればグラフの lint（`wiki_graph_lint.py --json`）。検査するだけで直さない |
@@ -62,15 +63,18 @@ wiki のプラグインは、検索のためのローカルの MCP サーバー�
 
 結果の `index` は、索引のセクションの数と埋め込み済みの数を示す。初回や大きな変更の直後は、埋め込みを裏で進めながら答えるので、`state` が `embedding` になり、`warning` に理由が入る。そのあいだも語彙検索は wiki 全体を対象にする。
 
+`get_page` は、返した本文の `query_receipt`（wiki のパス、記事の相対パス、版 ID、本文と frontmatter の SHA-256）も返す。`/wiki:query` の回答案を照合するために使う。
+
 ### lint
 
 | 引数 | 既定 | 説明 |
 | --- | --- | --- |
+| `schema_policy` | 偽 | 真にすると検査する版の `SCHEMA.md` から定型設定を読む。明示引数を優先する |
 | `soft_cap`、`hard_cap` | 100、200 | ページの大きさの上限の行数（`--soft-cap`、`--hard-cap`） |
-| `soft_char_cap`、`hard_char_cap` | 10000、25000 | 空白を除いた文字数の上限（`--soft-char-cap`、`--hard-char-cap`）。`SCHEMA.md` が別の値を決めている wiki では、その値を渡す |
+| `soft_char_cap`、`hard_char_cap` | 10000、25000 | 空白を除いた文字数の上限（`--soft-char-cap`、`--hard-char-cap`） |
 | `required_fm` | `type`、`title`、`tags`、`created`、`updated` | 必須の frontmatter のフィールドの配列 |
 | `suggest_pages`、`suggest_min` | 偽、5 | 多くのページに出てくるのに専用のページがない語を挙げる |
-| `allowed_tags` | なし | `SCHEMA.md` の「タグの体系」に並ぶタグの配列（`--allowed-tags`）。渡すと体系にないタグを `unknown_tags` に挙げる。省くか空にするとタグの検査をせず、`summary.unknown_tags` は `null` になる |
+| `allowed_tags` | なし | `SCHEMA.md` の「タグの体系」に並ぶタグの配列（`--allowed-tags`）。渡すと体系にないタグを `unknown_tags` に挙げる。空配列を指定するか、定型規約を含めてタグが未指定なら、`summary.unknown_tags` は `null` になる |
 | `graph` | 真 | グラフの lint も行う |
 
 結果の `graph` の `state` は次のどれかになる。
@@ -104,6 +108,7 @@ wiki のプラグインは、検索のためのローカルの MCP サーバー�
 
 - ノード ID（`concept:消費税` など）は NFC にそろえてから探す。
 - オントロジーがない wiki、`graph.sqlite` がない wiki、見つからないノードはエラーになる。DB は `wiki_graph_extract.py` が作る。このツールは作らない。
+- `check_freshness=true` を渡すと、結果の `freshness` は、抽出時の入力と一致する `fresh`、入力が変わった `stale`、照合できない `unverified`、固定公開版の `published` のいずれかである。
 - グラフはナビゲーション用の索引である。重要な主張は、エッジの `source` のページで確かめる（`references/graph-workflow.md`）。
 
 ### Ossie の主張と根拠を読む

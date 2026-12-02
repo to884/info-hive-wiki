@@ -93,15 +93,16 @@ def size_level(lines: int, chars: int) -> "str | None":
 def scale_advice(total_pages: int, index_lines: int, has_indexes: bool) -> list[dict]:
     """規模のしきい値についての推奨。code は機械が読む識別子で、英語のまま残す。"""
     advice = []
-    if total_pages < 50:
-        advice.append({"code": "flat", "message": "最初のしきい値より小さい。平らな構成のままでよい。"})
-    elif total_pages < 150 and index_lines < 300:
-        advice.append({"code": "single_index", "message": "分割のしきい値より小さい。index.md は 1 つのままでよい。"})
-    elif (total_pages >= 150 or index_lines >= 300) and not has_indexes:
+    if (total_pages >= 150 or index_lines >= 300) and not has_indexes:
         advice.append({"code": "split_index",
                        "message": "分割のしきい値に達した。index.md を wiki/indexes/<type>.md に分けることを検討する。",
                        "reference": "references/scaling-playbook.md"})
-    elif total_pages >= 300:
+    elif not has_indexes:
+        if total_pages < 50:
+            advice.append({"code": "flat", "message": "最初のしきい値より小さい。平らな構成のままでよい。"})
+        else:
+            advice.append({"code": "single_index", "message": "分割のしきい値より小さい。index.md は 1 つのままでよい。"})
+    if total_pages >= 300:
         advice.append({"code": "use_search",
                        "message": "300 ページを超えた。scripts/wiki_search.py をふだんの手段として使う。"})
     if total_pages >= 500:
@@ -129,6 +130,7 @@ def compute_stats(wiki: Path) -> dict:
     largest = []
     most_linked_in = Counter()
     index_lines = 0
+    sizes = {"soft": 0, "hard": 0}
 
     # ページと同じたどり方（wiki_pages.walk_markdown）で、最上位の除くディレクトリには降りない。読むのは、最上位の
     # index.md（行数を数える）と、ページ（lint と同じ is_page_path）だけで、読むかどうかは読む前に決める。
@@ -145,7 +147,7 @@ def compute_stats(wiki: Path) -> dict:
             continue
 
         if top_index:
-            index_lines = text.count("\n") + 1
+            index_lines = len(text.splitlines())
             continue
 
         total_pages += 1
@@ -155,6 +157,9 @@ def compute_stats(wiki: Path) -> dict:
         # 語数は空白で区切って数えるので、日本語のページではほぼ意味をなさない。文字数も数える。
         word_count = len(sized.split())
         chars = char_count(sized)
+        level = size_level(line_count, chars)
+        if level is not None:
+            sizes[level] += 1
         total_lines += line_count
         total_words += word_count
         total_chars += chars
@@ -183,6 +188,13 @@ def compute_stats(wiki: Path) -> dict:
     # indexes があるか（推奨の文に使う）は、名前の項目そのものに os.lstat() を 1 回かけて決める。リンクの先もその下も
     # 調べない。ないなら「ない」、権限で調べられなければ「ある」とみなし（分けることを勧めない）、ほかは送出する。
     has_indexes = read_os(os.lstat, os.path.join(str(wiki), "indexes"))[0] != "absent"
+    advice = scale_advice(total_pages, index_lines, has_indexes)
+    if any(sizes.values()):
+        advice.append({"code": "split_pages",
+                       "message": f"サイズの上限を超えたページが {sum(sizes.values())} 件ある。分割を検討する。"})
+    if total_pages and 2 * total_links < 3 * total_pages:
+        advice.append({"code": "low_link_density",
+                       "message": "平均リンク数が 1.5 本未満。相互参照を確認し、必要なら lint --suggest-pages を使う。"})
     return {
         "wiki": str(wiki),
         "pages": total_pages,
@@ -197,7 +209,8 @@ def compute_stats(wiki: Path) -> dict:
         "largest": [{"path": path, "chars": chars, "lines": lines, "size": size_level(lines, chars)}
                     for chars, lines, path in largest[:TOP_N]],
         "most_linked": [{"slug": slug, "count": count} for slug, count in by_count(most_linked_in)[:TOP_N]],
-        "advice": scale_advice(total_pages, index_lines, has_indexes),
+        "advice": advice,
+        "oversized": sizes,
         # 走査がリンクなので読まなかったページと、記事までの道のリンク（ADR-0029）。拒んだものがなければ空
         "link_warnings": link_warnings(walk),
     }
@@ -221,7 +234,7 @@ def render_text(stats: dict) -> str:
         out.append(f"1 ページの平均: {average['lines']} 行、{average['chars']:,} 文字、{average['words']} 語")
         out.append(f"リンクの密度:   1 ページあたり {stats['links'] / stats['pages']:.1f} 本")
     index_lines = stats["index_lines"]
-    out.append(f"index.md:       {index_lines} 行" + ("  ← 分割を勧める（300 行超）" if index_lines > 300 else ""))
+    out.append(f"index.md:       {index_lines} 行")
     out.append("")
 
     out.append("type ごとのページ数:")

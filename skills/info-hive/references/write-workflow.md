@@ -10,6 +10,8 @@ wiki が初期化済みであることを確かめ、`python "<A>" view --wiki "
 
 ## 差分を承認して適用する
 
+取り込みで既定のページ構成を使う場合は、手順 2 の新規ソースに `new-source`、手順 3〜5 に `prepare-ingest` を使える。[取り込みの手順](ingest-workflow.md) を参照する。`prepare-ingest` が返した差分と指紋は手順 5 の `diff` と同じように承認を得て使う。
+
 1. `python "<A>" begin --wiki "<WIKI_ROOT>" --raw-root "<RAW_ROOT>" --name "<作業の説明>"` を実行する。公開版は読むときに得た `--release-id <ID>` を添える。JSON の `apply_dir` を以下の `<D>` に使う。
 2. 新しいページは `python "<A>" new --apply-dir "<D>" --path "sources/<スラッグ>.md"`、既存のページは `python "<A>" edit --apply-dir "<D>" --path "concepts/<スラッグ>.md"` で登録する。返された `path` にだけ書く。既存ページはその写しの必要な箇所だけを直す。セッションの保存では、承認された範囲と伏せ字を下書きにも適用する。
 3. 新しいページごとに索引の項目を登録する。分割済みなら対応する `indexes/<type>.md` を指定する。既存の末尾に足す場合は `--section` を省く。対象の見出しが複数ある場合は、読み直して `--nth` に何番目かを指定する。

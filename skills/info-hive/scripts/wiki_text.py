@@ -635,7 +635,7 @@ def unquoted_string_keys(frontmatter_text: str) -> list[str]:
     return found
 
 
-def format_fm_value(value) -> str:
+def format_fm_value(value, *, quote_date_strings=False) -> str:
     """frontmatter に書く値を文字列にする。文字列は二重引用符で囲み、日付と数値は囲まない。"""
     import json
     from datetime import date
@@ -649,18 +649,18 @@ def format_fm_value(value) -> str:
     if isinstance(value, date):
         return value.isoformat()
     if isinstance(value, (list, tuple)):
-        return "[" + ", ".join(format_fm_value(v) for v in value) + "]"
+        return "[" + ", ".join(format_fm_value(v, quote_date_strings=quote_date_strings) for v in value) + "]"
     text = str(value)
-    if is_iso_date(text):
+    if not quote_date_strings and is_iso_date(text):
         return text
     return json.dumps(text, ensure_ascii=False)
 
 
-def format_frontmatter(meta: dict) -> str:
+def format_frontmatter(meta: dict, *, quote_date_strings=False) -> str:
     """dict を frontmatter の文字列（--- を含む）にする。キーの順は dict のまま。"""
     lines = ["---"]
     for key, value in meta.items():
-        lines.append(f"{key}: {format_fm_value(value)}")
+        lines.append(f"{key}: {format_fm_value(value, quote_date_strings=quote_date_strings)}")
     lines.append("---")
     return "\n".join(lines) + "\n"
 

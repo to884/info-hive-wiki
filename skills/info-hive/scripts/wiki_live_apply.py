@@ -25,21 +25,22 @@ from wiki_apply import (AREA, PENDING, LIVE_JOURNAL as JOURNAL, LIVE_OWNER as OW
                         verified_active)
 from wiki_fsguard import Refused, WriteGuard, _mount_points, _reserved_windows_name, external_raw_guard
 from wiki_initialized import require
-from wiki_lint import parse_frontmatter
+from wiki_lint import heading_type, parse_frontmatter, parse_frontmatter_raw
 from wiki_mcp_common import data_dir
 from wiki_pages import (absolute_user_path, clean_link_target, is_page_path, link_kind,
-                        new_parser, ref_values, walk_pages)
+                        new_parser, ref_values, type_value, walk_pages)
 from wiki_raw_roots import read_raw_roots, record_raw_root
+from wiki_text import format_frontmatter, fullwidth_colon_keys, ideographic_comma_values, unquoted_string_keys
 
 WAIT_SECONDS = 180
 DELAYS = (0.01, 0.05, 0.1)
 LIVE_HEAD = "live-head.json"
-OPS = ("ingest", "query", "learn", "prepare")
+OPS = ("ingest", "query", "learn", "prepare", "lint")
 PLACEHOLDERS = {
     "（ソースを取り込むと追加される）", "（エンティティのページを作ると追加される）",
     "（コンセプトのページを作ると追加される）", "（クエリの回答を保存すると追加される）",
 }
-COMMANDS = {"begin", "new", "edit", "index-add", "log-entry", "log-sub", "depends-on", "diff", "rebase",
+COMMANDS = {"begin", "new", "new-source", "new-experience", "prepare-ingest", "prepare-learn", "edit", "index-add", "log-entry", "log-lint", "log-sub", "depends-on", "diff", "rebase",
             "unlock", "pending", "retry", "discard-save", "discard-live-pending"}
 
 
@@ -365,7 +366,7 @@ def canonical_target(guard, relative_path):
     return current_path
 
 
-def register(work, plan, guard, command, name):
+def register(work, plan, guard, command, name, *, initial=b""):
     path = page_path(name)
     source = guard
     if "publication" in plan:
@@ -381,12 +382,15 @@ def register(work, plan, guard, command, name):
     draft = work.root / ("new" if command == "new" else "edit") / path
     if command != "rebase" and existing:
         if existing["kind"] == command:
+            if initial and existing.get("seed_sha256") != digest(initial):
+                raise Conflict(f"異なる初期値で登録済みです: {name}")
             return {"path": str(draft)}
         raise Conflict(f"別の操作で登録済みです: {name}")
     if command == "new":
         if original is not None:
             raise Conflict(f"新規ページの名前が使用済みです: {name}")
-        write(work, draft, b"")
+        if not initial or work.read_bytes(draft) != initial:
+            write(work, draft, initial)
     else:
         if original is None:
             raise Conflict(f"更新するページがありません: {name}")
@@ -404,13 +408,15 @@ def register(work, plan, guard, command, name):
         write(work, draft, original, replace=command == "rebase")
     plan["pages"][name] = {"kind": "new" if command == "new" else "edit",
                            "before": None if original is None else digest(original)}
+    if initial:
+        plan["pages"][name]["seed_sha256"] = digest(initial)
     result = {"path": str(draft)}
     if command == "rebase":
         result["previous"] = str(previous)
     return result
 
 
-def snapshot(work, plan):
+def snapshot(work, plan, *, verify_ingest=True):
     drafts = {}
     fingerprints = {}
     paths = {}
@@ -430,8 +436,15 @@ def snapshot(work, plan):
                 (kind == "edit") != (before is not None)):
             raise PublicationError(f"下書きまたは基準版がありません、あるいは内容が変わりました: {name}")
         after.decode("utf-8-sig")
+        fingerprint = digest(after)
+        if page.get("seed_sha256") == fingerprint:
+            raise PublicationError(f"要約をまだ書いていません: {name}")
         drafts[name] = (before, after)
-        fingerprints[name] = digest(after)
+        fingerprints[name] = fingerprint
+    if (verify_ingest and "ingest_page_types" in plan
+            and ingest_page_types(drafts) != plan["ingest_page_types"]):
+        command = "prepare-learn" if plan.get("index_preparation") == "prepare-learn" else "prepare-ingest"
+        raise Conflict(f"新規ページか type が変わりました。{command} で索引を作り直してください")
     return drafts, digest(encoded({"plan": plan, "drafts": fingerprints}))
 
 
@@ -463,6 +476,126 @@ def headings(tokens, lines):
     return [(i, token.map[0], token.tag, lines[token.map[0]].strip())
             for i, token in enumerate(tokens)
             if token.type == "heading_open" and token.level == 0 and token.markup.startswith("#")]
+
+
+def ingest_date(plan, value):
+    return date.fromisoformat(value or plan.get("ingest_date") or date.today().isoformat())
+
+
+def new_source(work, plan, guard, args):
+    from wiki_raw_ingest import source_slug
+
+    title = one_line(args.title)
+    slug = args.slug if args.slug is not None else source_slug(title)
+    if (not slug or slug.startswith(".") or slug.endswith(".")
+            or any(ch.isspace() or ch in '/\\:#[]^｜＃' for ch in slug)):
+        raise PublicationError("ページのスラッグを --slug で指定してください")
+    if not 1 <= len(args.raw) <= 2 or any(not re.fullmatch(r"[0-9a-f]{64}", sha) for _, sha in args.raw):
+        raise PublicationError("--raw には原本、必要なら派生版の順で参照と SHA-256 を指定してください")
+    refs, hashes = zip(*args.raw)
+    for ref in refs:
+        one_line(ref)
+    day = ingest_date(plan, args.date)
+    meta = {"type": "source", "title": title, "raw": refs[0] if len(refs) == 1 else refs,
+            "raw_sha256": hashes[0] if len(hashes) == 1 else hashes,
+            "ingested": day, "created": day, "updated": day}
+    for field in ("url", "session_id", "rag_job_id"):
+        if (value := getattr(args, field, None)) is not None:
+            meta[field] = one_line(value)
+    heading = re.sub(r"([!\"#$%&'()*+,./:;<=>?@\[\\\]^_`{|}~])", r"\\\1", title)
+    draft = format_frontmatter(meta, quote_date_strings=True) + f"\n# {heading}\n\n"
+    name = f"sources/{slug}.md"
+    result = register(work, plan, guard, "new", name, initial=draft.encode("utf-8"))
+    plan.setdefault("ingest_date", day.isoformat())
+    return {**result, "rel_path": name}
+
+
+def new_experience(work, plan, guard, args):
+    """capture の出力を、同じ raw の版を指すソース下書きにする。"""
+    receipt = json.loads(args.capture_file.read_text(encoding="utf-8-sig"))
+    if not isinstance(receipt, dict) or not isinstance(receipt.get("raw_ref"), str):
+        raise PublicationError("capture の結果を JSON で指定してください")
+    raw = WriteGuard(plan["raw_root"])
+    ref = Path(receipt["raw_ref"])
+    if (not ref.is_absolute() or ".." in ref.parts or ref.parent != raw.root / "experiences"
+            or ref.suffix != ".json"):
+        raise PublicationError("この計画の raw にある経験の記録を指定してください")
+    sha256 = checked(receipt.get("raw_sha256"))
+    data = raw.read_bytes(ref)
+    if data is None or digest(data) != sha256:
+        raise PublicationError("capture が記録した原本の版と一致しません")
+    args.raw = [(ref.as_posix(), sha256)]
+    return new_source(work, plan, guard, args)
+
+
+def ingest_page_types(drafts):
+    types = {}
+    for name, (before, after) in drafts.items():
+        if before is None:
+            meta, _, _ = parse_frontmatter(after.decode("utf-8-sig"))
+            types[name] = type_value(meta.get("type"))
+    return types
+
+
+def ingest_operations(work, plan, guard, args):
+    """既定の索引とログに、登録済みの下書きをまとめて載せる。"""
+    from wiki_public_save import base_view
+
+    source = WriteGuard(base_view(guard, plan).root, strict_root=True) if "publication" in plan else guard
+    if "publication" not in plan:
+        live_mode(guard)
+    top = source.read_bytes(canonical_target(source, Path("index.md")))
+    if top is None:
+        raise Conflict("索引がありません: index.md")
+    _, lines, _, _ = document(top)
+    tokens, _ = parse(lines)
+    by_type = {"source": "sources", "entity": "entities", "concept": "concepts", "synthesis": "synthesis"}
+    targets = {}
+    for kind, folder in by_type.items():
+        found = [heading for i, _, _, heading in headings(tokens, lines) if heading_type(tokens[i + 1].content) == kind]
+        split = f"indexes/{folder}"
+        links = re.compile(r"\[\[" + re.escape(split) + r"(?:\.md)?(?:\|[^\]\n]+)?\]\]")
+        linked = any(token.type == "inline" and i >= 2 and tokens[i - 2].type == "list_item_open"
+                     and links.match(token.content) for i, token in enumerate(tokens))
+        if linked and not found:
+            targets[kind] = (split + ".md", None)
+        elif not linked and len(found) == 1:
+            targets[kind] = ("index.md", found[0])
+    drafts, _ = snapshot(work, plan, verify_ingest=False)
+    summaries = dict(args.summary)
+    types = ingest_page_types(drafts)
+    if len(summaries) != len(args.summary) or types.keys() != summaries.keys() or not drafts:
+        raise PublicationError("--summary には新規ページすべてのパスと 1 行の要約を 1 回ずつ指定してください")
+    operations = []
+    for name in summaries:
+        page = page_path(name)
+        kind = types[name]
+        if kind not in targets:
+            raise Conflict(f"索引の行き先を決められません。index-add で指定してください: {name}")
+        filename, section = targets[kind]
+        operations.append({"kind": "index-add", "file": filename, "section": section, "nth": None,
+                           "line": f"- [[{page.stem}]]: {one_line(summaries[name])}"})
+    day = ingest_date(plan, args.date)
+    operation = "learn" if args.cmd == "prepare-learn" else "ingest"
+    operations.append({"kind": "log-entry", "heading": f"## [{day}] {operation} | {one_line(args.title)}",
+                       "lines": [one_line(line) for line in args.line], "nth": None})
+    previous = [op for op in plan["operations"] if not op.get("ingest_generated")]
+    if any(op["kind"] == "index-add" or (op["kind"] == "log-entry" and f"] {operation} | " in op["heading"])
+           for op in previous):
+        raise Conflict("索引かログをすでに個別に登録しています")
+    plan["operations"] = [*previous, *(dict(op, ingest_generated=True) for op in operations)]
+    plan["ingest_page_types"] = types
+    plan["index_preparation"] = args.cmd
+    plan.setdefault("ingest_date", day.isoformat())
+    warnings = []
+    for name in types:
+        meta, header, _, _ = parse_frontmatter_raw(drafts[name][1].decode("utf-8-sig"))
+        for rule, keys in (("ideographic_comma_lists", ideographic_comma_values(meta)),
+                           ("fullwidth_colon_keys", fullwidth_colon_keys(header or "")),
+                           ("unquoted_strings", unquoted_string_keys(header or ""))):
+            if keys:
+                warnings.append({"path": name, "rule": rule, "keys": keys})
+    return warnings
 
 
 def section(tokens, lines, heading, nth):
@@ -524,7 +657,7 @@ def index_add(lines, tokens, op, newline, references):
 
 def log_change(lines, tokens, op, newline, references):
     heading = one_line(op["heading"])
-    if not re.fullmatch(r"## \[\d{4}-\d{2}-\d{2}\] (?:ingest|query|learn|prepare) \| .+", heading):
+    if not re.fullmatch(rf"## \[\d{{4}}-\d{{2}}-\d{{2}}\] (?:{'|'.join(OPS)}) \| .+", heading):
         raise PublicationError("ログの見出しが不正です")
     sublines = ["   " + one_line(line).strip() for line in op["lines"]]
     fragment, _ = parse([s + newline for s in [heading, *sublines]], references)
@@ -1177,11 +1310,30 @@ def operate(args):
                 return public_preview(work, plan, guard)
         if args.cmd == "diff":
             return preview(work, plan, guard)
-        if args.cmd in {"new", "edit", "rebase"}:
+        if args.cmd == "new-source":
+            result = new_source(work, plan, guard, args)
+        elif args.cmd == "new-experience":
+            result = new_experience(work, plan, guard, args)
+        elif args.cmd in {"prepare-ingest", "prepare-learn"}:
+            warnings = ingest_operations(work, plan, guard, args)
+            result = public_preview(work, plan, guard) if "publication" in plan else preview(work, plan, guard)
+            if warnings:
+                result["frontmatter_warnings"] = warnings
+        elif args.cmd in {"new", "edit", "rebase"}:
             result = register(work, plan, guard, args.cmd, args.path)
         elif args.cmd == "depends-on":
             from wiki_public_save import register_dependency
             result = register_dependency(guard, plan, args.path)
+        elif args.cmd == "log-lint":
+            counts = {name: len({one_line(value) for value in getattr(args, name)})
+                      for name in ("structural", "content", "missing")}
+            title = (f"構造の修正 {counts['structural']} 件、内容の修正 {counts['content']} 件、"
+                     f"不足の提案 {counts['missing']} 件")
+            heading = f"## [{date.fromisoformat(args.date)}] lint | {title}"
+            plan["operations"] = [op for op in plan["operations"] if not op.get("lint_generated")]
+            plan["operations"].append({"kind": "log-entry", "heading": heading, "lines": [], "nth": None,
+                                       "lint_generated": True})
+            result = {"state": "registered", "plan_id": plan["plan_id"], "counts": counts}
         else:
             if args.cmd == "index-add":
                 index_path(args.file)
@@ -1222,21 +1374,40 @@ def main(argv):
             choice = admin.add_mutually_exclusive_group()
             choice.add_argument("--show", action="store_true")
             choice.add_argument("--discard")
-    for command in ("new", "edit", "rebase", "depends-on", "diff", "index-add", "log-entry", "log-sub", "apply"):
+    for command in ("new", "new-source", "new-experience", "prepare-ingest", "prepare-learn", "edit", "rebase", "depends-on", "diff", "index-add",
+                    "log-entry", "log-lint", "log-sub", "apply"):
         item = sub.add_parser(command)
         item.add_argument("--apply-dir", required=True, type=Path)
         if command in {"new", "edit", "rebase", "depends-on"}:
             item.add_argument("--path", required=True)
+        if command in {"new-source", "new-experience", "prepare-ingest", "prepare-learn", "log-entry"}:
+            item.add_argument("--title", required=True)
+            item.add_argument("--date", default=date.today().isoformat() if command == "log-entry" else None)
+        if command in {"new-source", "new-experience"}:
+            item.add_argument("--slug")
+        if command == "new-experience":
+            item.add_argument("--capture-file", type=Path, required=True,
+                              help="wiki_evolve.py capture の JSON 出力")
+        if command == "new-source":
+            item.add_argument("--raw", action="append", nargs=2, metavar=("REF", "SHA256"), required=True)
+            item.add_argument("--url")
+            item.add_argument("--session-id")
+            item.add_argument("--rag-job-id")
         if command == "index-add":
             item.add_argument("--file", required=True)
             item.add_argument("--section")
             item.add_argument("--nth", type=int)
             item.add_argument("--line", required=True)
+        if command in {"prepare-ingest", "prepare-learn"}:
+            item.add_argument("--summary", action="append", nargs=2, metavar=("PATH", "SUMMARY"), default=[])
+        if command in {"log-entry", "prepare-ingest", "prepare-learn"}:
+            item.add_argument("--line", action="append", default=[])
         if command == "log-entry":
             item.add_argument("--op", required=True, choices=OPS)
-            item.add_argument("--title", required=True)
+        if command == "log-lint":
             item.add_argument("--date", default=date.today().isoformat())
-            item.add_argument("--line", action="append", default=[])
+            for name in ("structural", "content", "missing"):
+                item.add_argument("--" + name, action="append", default=[], metavar="ID")
         if command == "log-sub":
             item.add_argument("--entry", required=True)
             item.add_argument("--nth", type=int)
@@ -1253,9 +1424,12 @@ def main(argv):
     except (OSError, ValueError) as error:
         print(str(error), file=sys.stderr)
         return 5 if isinstance(error, Stuck) else 4 if isinstance(error, Conflict) else 1
-    if args.cmd == "diff" and not args.json:
+    if args.cmd in {"diff", "prepare-ingest", "prepare-learn"} and not args.json:
         print(result["diff"], end="")
         print(f"plan_sha256: {result['plan_sha256']}")
+        for warning in result.get("frontmatter_warnings", []):
+            keys = ", ".join(warning["keys"])
+            print(f"frontmatter の指摘: {warning['path']} {warning['rule']} ({keys})", file=sys.stderr)
     else:
         print(json.dumps(result, ensure_ascii=False))
     return 4 if result.get("state") == "pending" else 0

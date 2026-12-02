@@ -29,8 +29,10 @@ SCHEMA.md は決して上書きしない。スキーマはユーザーと一緒�
 """
 
 import argparse
+import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -43,7 +45,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from wiki_text import display_width, ljust_display, localize_argparse  # noqa: E402
 import wiki_initialized  # noqa: E402
 from wiki_fsguard import WriteGuard  # noqa: E402
-from wiki_pages import absolute_user_path  # noqa: E402
+from wiki_pages import absolute_user_path, level_two_sections  # noqa: E402
 from wiki_raw_roots import RECORDS, raw_root_pair, register_upgrade_roots  # noqa: E402
 
 
@@ -196,6 +198,77 @@ def detect_schema_gaps(schema_path: Path) -> "list[dict] | None":
     return [entry for entry in SCHEMA_SECTION_MARKERS if not marker_present(entry["marker"])]
 
 
+def schema_upgrade_plan(guard, selected):
+    from wiki_apply import digest, encoded
+    from wiki_live_apply import diff_text
+
+    before = guard.read_bytes(guard.root / "SCHEMA.md")
+    if before is None:
+        raise ValueError("初期化された wiki ではありません。SCHEMA.md がありません")
+    current_text = before.decode("utf-8-sig")
+    current = level_two_sections(current_text)
+    template = level_two_sections((TEMPLATES / "SCHEMA.md.template").read_text(encoding="utf-8-sig"))
+    candidates = {}
+    manual = []
+    for entry in SCHEMA_SECTION_MARKERS:
+        marker, anchor = entry["marker"], entry["anchor"]
+        if marker.startswith("## "):
+            if marker in current:
+                continue
+            if len(template.get(anchor, [])) == 1:
+                candidates[marker] = template[anchor][0]
+            else:
+                manual.append(entry["label"])
+        elif marker not in current_text and not any(marker in part for part in candidates.values()):
+            manual.append(entry["label"])
+    if len(selected) != len(set(selected)) or set(selected) - candidates.keys():
+        raise ValueError("不足している標準セクションの見出しを 1 回ずつ指定してください")
+    appended = {name: block for name, block in candidates.items() if not selected or name in selected}
+    after = before
+    if appended:
+        newline = "\r\n" if "\r\n" in current_text else "\n"
+        extra = (newline if current_text.endswith(newline) else newline * 2) if current_text else ""
+        insertion = (newline * 2).join(block.replace("\n", newline) for block in appended.values())
+        after += (extra + insertion + newline).encode("utf-8")
+        if appended.keys() - level_two_sections(after.decode("utf-8-sig")).keys():
+            raise ValueError("既存の SCHEMA.md の末尾に標準セクションを追加できません。Markdown の構造を確認してください")
+    result = {
+        "candidates": list(candidates), "manual": manual,
+        "diff": diff_text({"SCHEMA.md": (before, after)}) if before != after else "",
+        "plan_sha256": digest(encoded([str(guard.root), digest(before), digest(after)])),
+    }
+    return before, after, result
+
+
+def schema_upgrade(wiki, *, selected=(), expected=None):
+    from wiki_apply import archived_root
+    from wiki_live_apply import live_mode, with_gate
+
+    guard = WriteGuard(wiki)
+    if archived_root(guard.root):
+        raise ValueError("公開版の保存先は直接変更できません")
+    live_mode(guard)
+    if expected is None:
+        return schema_upgrade_plan(guard, selected)[2]
+    if not selected:
+        raise ValueError("適用する --section を指定してください")
+    with with_gate(guard, 180):
+        live_mode(guard)
+        before, after, result = schema_upgrade_plan(guard, selected)
+        if expected != result["plan_sha256"]:
+            raise ValueError("承認した SCHEMA.md の差分と一致しません")
+        path = guard.root / "SCHEMA.md"
+
+        def unchanged():
+            live_mode(guard)
+            if guard.read_bytes(path) != before:
+                raise ValueError("承認後に SCHEMA.md が変わりました")
+
+        mode = stat.S_IMODE(guard.file_info(path).st_mode)
+        guard.write_bytes(path, after, replace=True, before_publish=unchanged, mode=mode, write_through=True)
+        return {"state": "applied", "path": str(path), "plan_sha256": expected}
+
+
 def print_schema_upgrade_guidance(schema_path: Path, gaps: list[dict]) -> None:
     template_path = TEMPLATES / "SCHEMA.md.template"
     print()
@@ -270,6 +343,32 @@ def register_upgrade_raw(wiki: Path, raw: Path, previous: Iterable[Path]) -> boo
     print("現在の raw の根と、指定済みの過去の根を登録した。")
     print('過去に別の根を使っていた場合は、--previous-raw-root "<パス>" を付けてアップグレードを実行できる。')
     return created
+
+
+def check_init_target(project_root: Path, wiki_dir: str, raw_dir: str) -> dict:
+    """初期化前に、予定するパスと既存ディレクトリの状態を読み取り専用で確認する。"""
+    base = project_root.resolve()
+    wiki, raw = absolute_user_path(base / wiki_dir), absolute_user_path(base / raw_dir)
+    for path in (base, wiki, raw):
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISDIR(info.st_mode):
+            raise ValueError(f"初期化先のパスがディレクトリではありません: {path}")
+    if not base.is_dir() and not base.parent.is_dir():
+        raise ValueError(f"基準のディレクトリの親がありません: {base.parent}")
+    finding = wiki_initialized.check(wiki)
+    if finding is None:
+        state = "initialized"
+    elif finding.kind == "missing":
+        state = "missing"
+    elif finding.kind == "no_marker":
+        with os.scandir(wiki) as entries:
+            state = "needs_confirmation" if next(entries, None) is not None else "empty"
+    else:
+        raise ValueError(finding.message)
+    return {"status": state, "base": str(base), "wiki": str(wiki), "raw": str(raw)}
 
 
 def init_wiki(project_root: Path, wiki_dir: str, raw_dir: str, upgrade: bool = False, *,
@@ -426,7 +525,34 @@ def main():
                         help="既存の wiki をアップグレードする。足りないファイルを冪等に加え、手作業でマージすべき SCHEMA.md のセクションを示す")
     parser.add_argument("--previous-raw-root", type=Path, action="append", default=[],
                         help="アップグレードで登録する過去の raw の根。相対パスは BASE_DIR から。繰り返し指定できる")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check-target", action="store_true", help="ファイルを作らずに初期化先を確認する")
+    mode.add_argument("--plan-schema", action="store_true", help="SCHEMA.md の標準セクションの差分を表示する")
+    mode.add_argument("--apply-schema-sha256", help="承認した SCHEMA.md の差分を適用する")
+    parser.add_argument("--section", action="append", default=[], help="選んだ標準セクションの見出し")
     args = parser.parse_args()
+    if args.check_target:
+        if args.upgrade or args.section or args.previous_raw_root:
+            parser.error("--check-target は初期化先だけを確認します")
+        try:
+            result = check_init_target(args.project_root, args.wiki_dir, args.raw_dir)
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(json.dumps({"status": "error", "message": str(exc)}, ensure_ascii=False))
+            raise SystemExit(1) from None
+        print(json.dumps(result, ensure_ascii=False))
+        return
+    if args.plan_schema or args.apply_schema_sha256 is not None:
+        if args.upgrade or args.previous_raw_root:
+            parser.error("SCHEMA.md の差分操作は --upgrade と分けて実行してください")
+        try:
+            wiki = absolute_user_path(args.project_root / args.wiki_dir)
+            print(json.dumps(schema_upgrade(wiki, selected=args.section, expected=args.apply_schema_sha256),
+                             ensure_ascii=False))
+        except (OSError, ValueError) as exc:
+            parser.exit(1, f"{exc}\n")
+        return
+    if args.section:
+        parser.error("--section には SCHEMA.md の差分操作が必要です")
     if args.previous_raw_root and not args.upgrade:
         parser.error("--previous-raw-root には --upgrade が必要である")
     init_wiki(args.project_root, args.wiki_dir, args.raw_dir, upgrade=args.upgrade,

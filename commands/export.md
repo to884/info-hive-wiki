@@ -4,7 +4,7 @@ argument-hint: "<記事> [ほかの記事] [--only] [--without-raw]"
 argument-description: "記事のスラッグまたは wiki 内の相対パス。--only は指定記事に限定し、--without-raw は原本を省く。"
 ---
 
-入力は $ARGUMENTS。送り元として指定されたプロジェクトの wiki と raw の根を、プロジェクトの指示と作業領域の設定から確認する。個人 wiki を送り元に切り替えない。`SCHEMA.md` がなければ `/wiki:init` を案内する。別ユーザーのファイルシステムにアクセスする必要はない。
+入力は $ARGUMENTS。`skills/info-hive/references/command-target.md` を読み、`resolve_target` または CLI の `--resolve` で対応する `<WIKI_ROOT>` と `<RAW_ROOT>` を決める。プロジェクトの wiki に限定する指定を付ける。未初期化または確認不能と返った場合は、診断を示して止まる。 raw が必須の操作として選択し、`needs_raw` の場合は対応する場所の明示指定を確認する。
 
 1. `<B>` は `${CLAUDE_PLUGIN_ROOT}/skills/info-hive/scripts/wiki_bundle.py`。引数は個別の値として渡す。次の形で対象を調べる。
 

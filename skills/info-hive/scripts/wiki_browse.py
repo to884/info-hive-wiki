@@ -821,11 +821,23 @@ def _locate(port: int, control_token: str, target: str) -> dict:
         return {"state": "unavailable"}
 
 
+def browse_report(reused: bool, drawn: str | None, requested: str | None, page_state: str | None) -> str:
+    scope = {"user": "ユーザースコープの wiki", "project": "プロジェクトの wiki"}.get(drawn, "wiki")
+    lines = [f"{scope}の閲覧サーバーを" + ("再利用しました。" if reused else "起動しました。")]
+    if requested is not None and requested != drawn:
+        lines.append("指定したスコープと画面の表示が異なります。"
+                     "/wiki:browse --stop で止めてから開き直してください。")
+    if page_state in {"ambiguous", "unresolved", "unavailable"}:
+        lines.append("ページを特定できなかったため、索引を開きました。")
+    return "\n".join(lines)
+
+
 def _emit(url: str, port: int, reused: bool, page_state: "str | None", open_browser: bool,
-          drawn: "str | None") -> None:
+          drawn: "str | None", requested: "str | None" = None) -> None:
     """起動の出力（通信）。scope には、URL の先のサーバーの BrowseState.scope を書く。"""
     try:
-        print(json.dumps({"url": url, "port": port, "reused": reused, "page": page_state, "scope": drawn},
+        print(json.dumps({"url": url, "port": port, "reused": reused, "page": page_state, "scope": drawn,
+                          "report": browse_report(reused, drawn, requested, page_state)},
                          ensure_ascii=False), flush=True)
     except (OSError, ValueError):
         say("起動の知らせを標準出力に出せなかった")
@@ -896,7 +908,7 @@ def serve(root: PurePath, page: "str | None", open_browser: bool, idle: float, v
                 return f"http://127.0.0.1:{rec['port']}/{rec['view_token']}/w/{key}/{_quote_path(name)}"
             url, state = _page_url(url_for, int(rec["port"]), rec["control_token"], page)
             # 今回の --scope ではなく、動いているサーバー自身が操作の口で答えたものを書く。
-            _emit(url, int(rec["port"]), True, state, open_browser, _drawn_scope(live))
+            _emit(url, int(rec["port"]), True, state, open_browser, _drawn_scope(live), scope)
             return EXIT_OK
         if time.monotonic() >= deadline:
             if outcome == "unreadable":
@@ -908,7 +920,7 @@ def serve(root: PurePath, page: "str | None", open_browser: bool, idle: float, v
         server_thread = threading.Thread(target=app.httpd.serve_forever, kwargs={"poll_interval": 0.2}, daemon=True)
         server_thread.start()
         url, state = _page_url(app.url, app.port, app.control_token, page)
-        _emit(url, app.port, False, state, open_browser, app.state.scope)
+        _emit(url, app.port, False, state, open_browser, app.state.scope, scope)
         server_thread.join()
     finally:
         # 終了: 待ち受けを閉じる、記録を消す、ロックを離す、の順にする（設計の 7.1）
@@ -927,7 +939,7 @@ def stop(root: PurePath) -> int:
     while True:
         state, rec = fs.probe_server(root, bdir, state_dir, owner)
         if state == "not-running":
-            _print_json({"stopped": False, "running": False})
+            _print_json({"stopped": False, "running": False, "report": "閲覧サーバーは停止しています。"})
             return EXIT_OK
         # 記録を読めなければ（'unreadable'）、動いているが届かないので待つ。止める要求は、読めた記録にだけ送る（設計の 7.1）
         if state == "running" and _answering(rec) is not None:
@@ -952,7 +964,7 @@ def stop(root: PurePath) -> int:
         fs.remove_record(root, bdir, state_dir, owner, rec["instance"])
     finally:
         flush_warnings()
-    _print_json({"stopped": True, "running": False})
+    _print_json({"stopped": True, "running": False, "report": "閲覧サーバーを停止しました。"})
     return EXIT_OK
 
 

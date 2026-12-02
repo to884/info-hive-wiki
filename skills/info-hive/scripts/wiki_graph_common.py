@@ -182,3 +182,21 @@ def extract_lock(out_dir: Path, wait_seconds: float | None = None, *, guard: Wri
         if exc.path == path and exc.kind == "busy":
             raise ExtractBusy(path) from exc
         raise
+
+
+def content_sha256(text: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(text.replace("\r\n", "\n").replace("\r", "\n").encode("utf-8")).hexdigest()
+
+
+# 同じ入力に対する抽出結果の意味が変わったら上げる。
+GRAPH_INPUT_VERSION = 1
+
+
+def graph_input_sha256(ontology: str, files) -> str:
+    import hashlib
+    import json
+
+    value = [GRAPH_INPUT_VERSION, content_sha256(ontology), sorted(files)]
+    return hashlib.sha256(json.dumps(value, ensure_ascii=True).encode("utf-8")).hexdigest()
