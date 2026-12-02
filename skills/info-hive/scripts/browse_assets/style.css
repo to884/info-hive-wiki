@@ -42,9 +42,10 @@
 
 /* --- 外枠: ナビと本文の 2 列。48rem 以下では 1 列にする（探しやすさの 3.3） --- */
 body.fui-FluentProvider {
+  --browse-nav-min-width: 192px;
   margin: 0;
   display: grid;
-  grid-template-columns: var(--f2-nav-width) minmax(0, 1fr);
+  grid-template-columns: clamp(var(--browse-nav-min-width), var(--browse-nav-width, var(--f2-nav-width)), 50%) minmax(0, 1fr);
   min-height: 100vh;
 }
 /* ペインの地はページと同じにする（Fluent 2 のサイトの左のペイン。左のペインの木の設計の 6.1） */
@@ -52,9 +53,43 @@ body.fui-FluentProvider {
 #_nav {
   position: sticky;
   top: 0;
+  width: auto;
+  min-width: 0;
   height: 100vh;
   border-inline-end: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
 }
+/* 境界線から本文の余白までを操作領域にし、左ペインのスクロールバーを覆わない。 */
+#_pane_splitter, #_pane_splitter + #_main { grid-area: 1 / 2; }
+#_pane_splitter {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  justify-self: start;
+  z-index: 2;
+  margin-inline-start: calc(-1 * var(--strokeWidthThin));
+  inline-size: var(--spacingHorizontalXXL);
+  block-size: 100vh;
+  display: grid;
+  align-items: center;
+  justify-items: start;
+  cursor: col-resize;
+  touch-action: none;
+}
+#_pane_splitter::before {
+  content: "";
+  inline-size: var(--strokeWidthThick);
+  block-size: var(--spacingVerticalXXXL);
+  background-color: var(--colorNeutralStrokeAccessible);
+  border-radius: var(--borderRadiusSmall);
+}
+#_pane_splitter:hover::before, .is-pane-resizing #_pane_splitter::before {
+  background-color: var(--colorNeutralStrokeAccessibleSelected);
+}
+#_pane_splitter:focus-visible::before {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: var(--strokeWidthThin);
+}
+.is-pane-resizing { user-select: none; }
 #_main {
   min-width: 0;
   box-sizing: border-box;
@@ -418,7 +453,8 @@ a.ext::after { content: " ↗"; }
 /* --- 狭い幅 --- */
 @media (max-width: 48rem) {
   body.fui-FluentProvider { display: block; background-image: none; }
-  #_nav { position: static; height: auto; max-height: none; width: auto; border-inline-end: none; border-bottom: var(--strokeWidthThin) solid var(--colorNeutralStroke2); }
+  #_nav { position: static; height: auto; max-height: none; border-inline-end: none; border-bottom: var(--strokeWidthThin) solid var(--colorNeutralStroke2); }
+  #_pane_splitter { display: none; }
   #_main { padding: var(--spacingVerticalL) var(--spacingHorizontalL); }
   .drawer > summary { display: inline-flex; margin: 0 var(--spacingHorizontalM) var(--spacingVerticalS); }
   .fx-bar { position: static; }
@@ -427,6 +463,10 @@ a.ext::after { content: " ↗"; }
 
 /* --- 強制カラー: 今のページと絞っているグループを、システムの色で示す --- */
 @media (forced-colors: active) {
+  #_pane_splitter::before, #_pane_splitter:hover::before, .is-pane-resizing #_pane_splitter::before {
+    background-color: CanvasText;
+    forced-color-adjust: none;
+  }
   .tree .fui-TreeItem.is-current > .fui-TreeItemLayout { outline: var(--strokeWidthThick) solid Highlight; outline-offset: calc(var(--strokeWidthThick) * -1); }
   .fui-Badge.badge {
     border-color: CanvasText;
