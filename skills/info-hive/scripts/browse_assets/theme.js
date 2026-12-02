@@ -1,8 +1,7 @@
-/* 閲覧の画面の配色を、描く前に決める。<head> で同期で読む classic なスクリプトである。
-   選んだ値は、http ではポートを区別しない cookie に、file:// では localStorage に置く。
-   サーバーは起動ごとにポートが変わり、localStorage はポートごとに分かれるためである。
-   読めない値や、読み書きの例外は、すべて "auto"（OS の設定に従う）として扱う。
-   このスクリプトが変えるのは <html> の data-theme だけである。 */
+/* 閲覧の画面の配色と左ペインの幅を、描く前に決める。<head> で同期で読む classic なスクリプトである。
+   配色は、http ではポートを区別しない cookie に、file:// では localStorage に置く。
+   サーバーは起動ごとにポートが変わるためである。配色を読めない場合は "auto"（OS の設定に従う）にする。
+   書き換えるのは <html> の data-theme と、専用のスタイルシートの :root の --browse-nav-width だけである。 */
 (function () {
   "use strict";
   var KEY = "info-hive-browse-theme";
@@ -47,4 +46,44 @@
 
   apply(read());
   window.__browseTheme = { read: read, save: save, values: ["auto", "light", "dark"] };
+})();
+
+(function () {
+  "use strict";
+  var root = document.documentElement.getAttribute("data-root");
+  if (root === null || !document.adoptedStyleSheets || !window.CSSStyleSheet ||
+      !CSSStyleSheet.prototype.replaceSync || !window.PointerEvent || !window.ResizeObserver) { return; }
+
+  var isFile = location.protocol === "file:";
+  var key = "info-hive-browse-nav-width";
+  // Firefox の file:// の sessionStorage は記事に移ると読めない。localStorage は書き出し先で分ける。
+  if (isFile) { key += ":" + new URL(root || "./", location.href).pathname; }
+  function storage() { return isFile ? window.localStorage : window.sessionStorage; }
+  function read() {
+    try {
+      var saved = Number(storage().getItem(key));
+      if (Number.isSafeInteger(saved) && saved > 0) { return saved; }
+    } catch (e) { /* 保存領域を使えなくても幅は変えられる */ }
+    return null;
+  }
+  function save(width) {
+    try { storage().setItem(key, String(width)); }
+    catch (e) { /* 今のページでは選んだ幅を使う */ }
+  }
+
+  // セレクターとプロパティを固定し、要素の style 属性には書かない。
+  var sheet = new CSSStyleSheet();
+  sheet.replaceSync(":root {}");
+  document.adoptedStyleSheets = document.adoptedStyleSheets.concat(sheet);
+  var rule = sheet.cssRules[0];
+  function apply(width) {
+    if (Number.isSafeInteger(width) && width > 0) {
+      rule.style.setProperty("--browse-nav-width", width + "px");
+    } else {
+      rule.style.removeProperty("--browse-nav-width");
+    }
+  }
+
+  apply(read());
+  window.__browsePane = { read: read, save: save, apply: apply };
 })();

@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-02
+
+### 追加
+
+- browse の左右のペインの境界をドラッグするか、フォーカスして左右の矢印キーを押すと、左ペインの幅を変えられる。同じ閲覧先でページを移動しても幅を引き継ぐ。
+
 ### 変更
 
 - rag 0.6.0 以降で PDF を取り込むときは、`job_status` の `result.page_report` から、判定が `text` 以外のページ、確かめるべきページ、OCR したページ、OCR の結果が空のページを伝える（ADR-0025）。範囲の数が 200 を超える一覧は `page_report_from` で続きを取る。今の OCR 設定は `status` の `settings` で確認する。`page_report` を返さない rag 0.5 以前では、これまでどおり `wiki_pdf.py --json` でページを判定する。
@@ -1316,7 +1322,8 @@ Web ページの取得（`wiki_fetch.py`）が、Medium の記事の図とコー
 [0.2.0]: https://github.com/to884/info-hive-wiki/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/to884/info-hive-wiki/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/to884/info-hive-wiki/releases/tag/v0.1.0
-[Unreleased]: https://github.com/to884/info-hive-wiki/compare/v0.48.1...HEAD
+[Unreleased]: https://github.com/to884/info-hive-wiki/compare/v0.57.0...HEAD
+[0.57.0]: https://github.com/to884/info-hive-wiki/releases/tag/v0.57.0
 [0.50.3]: https://github.com/to884/info-hive-wiki/compare/441fb43a24f8ef4060168ed20bcf22b7055a7eca...d2fc51307781104d4c81e020c031f033f6294f6c
 [0.50.2]: https://github.com/to884/info-hive-wiki/compare/4c699493c80840ccb9356bb0506f22b3e59e9a3e...9b6a91dd8d2575d57c990e60aa1962a4510b39b4
 [0.50.1]: https://github.com/to884/info-hive-wiki/compare/aee42ca1c82d93807bfa813101c717d3d9ecc462...bb104b4f7c2cca4e5d839613eae6da7e8aaa4287
