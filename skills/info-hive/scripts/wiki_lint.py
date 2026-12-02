@@ -912,14 +912,77 @@ def render_text(findings: dict) -> str:
     return "\n".join(out)
 
 
+def lint_policy(wiki, *, read_schema=True, **overrides):
+    """検査対象の規約から、既定テンプレートの定型設定を読む。明示引数を優先する。"""
+    from wiki_pages import level_two_sections, read_user_file
+
+    settings = {"soft_cap": 100, "hard_cap": 200, "soft_char_cap": 10000, "hard_char_cap": 25000,
+                "required_fm": list(DEFAULT_REQUIRED_FM), "allowed_tags": None}
+    warnings = []
+    schema = {}
+    if read_schema and any(overrides.get(key) is None for key in settings):
+        try:
+            schema = level_two_sections(read_user_file(Path(wiki).absolute() / "SCHEMA.md", wiki))
+        except (OSError, ValueError) as exc:
+            warnings.append(f"SCHEMA.md の定型設定を読めなかった: {exc}")
+
+    def lines(heading):
+        sections = schema.get("## " + heading, [])
+        if len(sections) > 1:
+            warnings.append(f"SCHEMA.md の「{heading}」節を 1 つに決められない")
+        return list(lines_outside_fences(sections[0])) if len(sections) == 1 else []
+
+    size_lines = lines("ページの大きさ")
+    for key, label in (("soft", "ソフト"), ("hard", "ハード")):
+        if overrides.get(f"{key}_char_cap") is not None and overrides.get(f"{key}_cap") is not None:
+            continue
+        candidates = [line for line in size_lines if re.match(rf"^\s*- {label}上限\s*[:：]", line)]
+        if candidates:
+            pattern = rf"^\s*- {label}上限\s*[:：]\s*([0-9,]+)\s*文字\s*[、,]\s*(?:または\s*)?([0-9,]+)\s*行(?:\W|$)"
+            match = re.match(pattern, candidates[0]) if len(candidates) == 1 else None
+            if match and all(re.fullmatch(r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)", value)
+                             and int(value.replace(",", "")) > 0 for value in match.groups()):
+                settings[f"{key}_char_cap"], settings[f"{key}_cap"] = [int(value.replace(",", "")) for value in match.groups()]
+            else:
+                warnings.append(f"SCHEMA.md の{label}上限を読めなかった")
+
+    if overrides.get("required_fm") is None:
+        required = []
+        for line in lines("frontmatter の必須項目"):
+            if line.startswith(("種類ごと", "### ")):
+                break
+            match = re.fullmatch(r"\s*- `([A-Za-z_][A-Za-z_0-9]*)`\s*", line)
+            if match:
+                required.append(match[1])
+        if required:
+            settings["required_fm"] = list(dict.fromkeys(required))
+
+    if overrides.get("allowed_tags") is None:
+        tags, examples = [], []
+        group = tags
+        for line in lines("タグの体系"):
+            if re.match(r"^構成の例\s*[:：]", line):
+                group = examples
+            match = re.match(r"^\s*- `([^`]+)`\s*[:：]", line)
+            if match:
+                group.append(match[1])
+        if tags:
+            settings["allowed_tags"] = list(dict.fromkeys(tags + examples))
+
+    settings.update({key: value for key, value in overrides.items() if value is not None})
+    if min(settings[key] for key in ("soft_cap", "hard_cap", "soft_char_cap", "hard_char_cap")) < 1:
+        raise ValueError("検査の上限は 1 以上にする")
+    return settings, warnings
+
+
 def main():
     parser = localize_argparse(argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter))
     parser.add_argument("wiki", nargs="?", type=Path, default=None, help=wiki_workspace.WIKI_DEFAULT_HELP)
-    parser.add_argument("--soft-cap", type=int, default=100, help="ページサイズのソフト上限の行数（既定: 100）")
-    parser.add_argument("--hard-cap", type=int, default=200, help="ページサイズのハード上限の行数（既定: 200）")
-    parser.add_argument("--soft-char-cap", type=int, default=10000, help="ページサイズのソフト上限の文字数。空白を除いて数える（既定: 10000）")
-    parser.add_argument("--hard-char-cap", type=int, default=25000, help="ページサイズのハード上限の文字数。空白を除いて数える（既定: 25000）")
-    parser.add_argument("--required-fm", default=",".join(DEFAULT_REQUIRED_FM), help="必須の frontmatter のフィールド。カンマで区切る（既定: type,title,tags,created,updated）")
+    parser.add_argument("--soft-cap", type=int, default=None, help="ページサイズのソフト上限の行数（既定: 100）")
+    parser.add_argument("--hard-cap", type=int, default=None, help="ページサイズのハード上限の行数（既定: 200）")
+    parser.add_argument("--soft-char-cap", type=int, default=None, help="ページサイズのソフト上限の文字数。空白を除いて数える（既定: 10000）")
+    parser.add_argument("--hard-char-cap", type=int, default=None, help="ページサイズのハード上限の文字数。空白を除いて数える（既定: 25000）")
+    parser.add_argument("--required-fm", default=None, help="必須の frontmatter のフィールド。カンマで区切る（既定: type,title,tags,created,updated）")
     parser.add_argument("--suggest-pages", action="store_true", help="多くのページに出てくるのに専用のページがない語を挙げる")
     parser.add_argument("--suggest-min", type=int, default=5, help="--suggest-pages で挙げる最小の出現ページ数（既定: 5）")
     parser.add_argument("--allowed-tags", default=None,
@@ -928,6 +991,7 @@ def main():
     parser.add_argument("--json", action="store_true", help="テキストの代わりに JSON を出力する。キーは英語のまま")
     parser.add_argument("--raw-root", type=Path, help="利用者が決めた raw の根。そこから原本までの道も検査する")
     parser.add_argument("--release-id", help="検査する公開版")
+    parser.add_argument("--schema-policy", action="store_true", help="未指定の設定を SCHEMA.md の既定書式から読む")
     args = parser.parse_args()
     if args.wiki is None:
         args.wiki = wiki_workspace.default_wiki_or_exit()
@@ -944,14 +1008,23 @@ def main():
             parser.error("公開版の lint にライブの raw は指定できません")
         args.wiki = release.root
 
-    pages = collect_pages(args.wiki)
-    required_fm = [f.strip() for f in args.required_fm.split(",") if f.strip()]
-    allowed_tags = None
-    if args.allowed_tags is not None:
-        allowed_tags = [t.strip() for t in args.allowed_tags.split(",") if t.strip()] or None
-    findings = lint(pages, args.soft_cap, args.hard_cap, required_fm, args.suggest_pages, args.suggest_min,
-                    args.soft_char_cap, args.hard_char_cap, index_entries=collect_index_entries(args.wiki),
-                    allowed_tags=allowed_tags, wiki_root=args.wiki, raw_root=args.raw_root, wiki_root_given=args.wiki)
+    try:
+        settings, warnings = lint_policy(
+            args.wiki, read_schema=args.schema_policy, soft_cap=args.soft_cap, hard_cap=args.hard_cap, soft_char_cap=args.soft_char_cap,
+            hard_char_cap=args.hard_char_cap,
+            required_fm=None if args.required_fm is None else [v.strip() for v in args.required_fm.split(",") if v.strip()],
+            allowed_tags=None if args.allowed_tags is None else [v.strip() for v in args.allowed_tags.split(",") if v.strip()],
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
+    findings = lint(collect_pages(args.wiki), suggest_pages=args.suggest_pages, suggest_min=args.suggest_min,
+                    index_entries=collect_index_entries(args.wiki), wiki_root=args.wiki, raw_root=args.raw_root,
+                    wiki_root_given=args.wiki, **settings)
+    if warnings:
+        findings["policy_warnings"] = warnings
+        if not args.json:
+            for warning in warnings:
+                print(f"警告: {warning}", file=sys.stderr)
 
     if release:
         resolve_publication(release.wiki, release.release_id)

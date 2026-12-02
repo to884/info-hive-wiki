@@ -8,17 +8,62 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import sys
+import unicodedata
 
 from wiki_text import localize_argparse
 import wiki_initialized
 from wiki_encoding import detect
-from wiki_fsguard import WriteGuard
+from wiki_fsguard import WriteGuard, _reserved_windows_name
 from wiki_pages import absolute_user_path, user_directory_path, user_file_path
 from wiki_raw import file_identity, raw_digest, within
 from wiki_raw_roots import read_raw_roots, record_raw_root
+from wiki_youtube_url import classify as classify_youtube
+
+
+def source_slug(label: str) -> str | None:
+    """既定の命名規則でスラッグを提案する。名前の空きは保存時に調べる。"""
+    value = unicodedata.normalize("NFKC", label).lower()
+    value = re.sub(r"(?<=[a-z0-9])[\W_]+(?=[a-z0-9])", "-", value)
+    value = re.sub(r"[^\w-]|_", "", value).strip("-")
+    value = unicodedata.normalize("NFC", re.sub(r"-+", "-", value)[:60])
+    value = value.encode("utf-8")[:196].decode("utf-8", errors="ignore").rstrip("-")
+    return value if value and not _reserved_windows_name(value) else None
+
+
+def route(value: str) -> dict:
+    """ユーザー引数から入口を決める。原本もネットワークも読まない。"""
+    operand = value.strip()
+    if not operand:
+        return {"kind": "missing", "source": ""}
+    session = operand == "session" or operand.startswith(("session:", "codex:"))
+    try:
+        path = Path(value).expanduser()
+        is_file = path.is_file()
+        exists = is_file or (not session and path.is_dir())
+    except (OSError, RuntimeError, ValueError):
+        exists = False
+        path = Path(value)
+    if exists:
+        suffix = path.suffix.lower() if is_file else ""
+        if suffix == ".jsonl":
+            return {"kind": "session_file", "source": str(path.absolute())}
+        slug = source_slug(path.stem if suffix else path.name)
+        extension = path.suffix if is_file else ""
+        return {"kind": "pdf" if suffix == ".pdf" else "local", "source": str(path.absolute()),
+                "suggested_slug": slug, "suggested_name": slug + extension if slug else None}
+    if session:
+        return {"kind": "session", "source": operand}
+    if re.match(r"https?://", operand, flags=re.IGNORECASE):
+        youtube = classify_youtube(operand)
+        return {"kind": {"video": "youtube", "youtube_other": "youtube_other", "other": "web"}[youtube.kind],
+                "source": operand, "has_list": youtube.has_list, "reason": youtube.reason}
+    if path.suffix.lower() == ".jsonl":
+        return {"kind": "session_file", "source": operand}
+    return {"kind": "local", "source": operand}
 
 
 def _spellings(root: Path) -> tuple[Path, Path]:
@@ -209,6 +254,8 @@ def pdf(wiki: Path, raw: Path, source: Path) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = localize_argparse(argparse.ArgumentParser(description=__doc__))
     sub = parser.add_subparsers(dest="action", required=True)
+    routing = localize_argparse(sub.add_parser("route", help="取り込みの入口を決める"))
+    routing.add_argument("--source", required=True)
     for action, help_text in (
         ("save", "ローカルのファイルやディレクトリを保存する"),
         ("encoding", "保存した原本の文字コードを調べ、必要なら派生版を保存する"),
@@ -223,6 +270,9 @@ def main(argv: list[str] | None = None) -> int:
         if action == "encoding":
             command.add_argument("--expect-sha256", required=True, help="save が返した raw_sha256")
     args = parser.parse_args(argv)
+    if args.action == "route":
+        print(json.dumps(route(args.source), ensure_ascii=False))
+        return 0
     try:
         wiki = absolute_user_path(wiki_initialized.require(args.wiki))
         raw = absolute_user_path(args.raw_root)

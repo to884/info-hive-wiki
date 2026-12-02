@@ -10,14 +10,11 @@ argument-description: "`--user` を付けるとユーザースコープの wiki 
 
 `--global` は `--user` に改名して受け付けなくなったので、`--global` が渡されたら何も実行せず、`--user` を使うように伝えて止める。
 
-1. `<WIKI_ROOT>` と `<RAW_ROOT>` は、`--user`、明示されたパス、もっとも近いプロジェクトの指示、グローバルなエージェントの指示の順に探し、どれにもなければ現在のプロジェクトの `wiki/` と `raw/` とする。`<WIKI_ROOT>/SCHEMA.md` がなければ、初期化された wiki ではない（ほかの用途の `wiki/` のこともある）。MCP のツールもスクリプトも呼ばず、何も書かずに止まり、ユーザースコープの wiki なら `/wiki:init --user`、プロジェクトの wiki なら `/wiki:init` を提案する。別の場所の wiki に黙って切り替えたり、`SCHEMA.md` を自分で作ったりしてはならない。ツールやスクリプトが「初期化された wiki ではない」と返したときも同じにする。`init_wiki.py --upgrade` も実行しない（スクリプトも、`SCHEMA.md` のない wiki には何も作らずに終了コード 1 で止まる）。`SCHEMA.md` だけを消してしまった wiki は、同じ場所で `/wiki:init` を実行すると、既存のファイルを上書きせずに `SCHEMA.md` を足して戻せる。
-2. 特定した wiki と現在の raw の根を `--wiki-dir` と `--raw-dir` に指定して、ベースディレクトリに対して `init_wiki.py --upgrade` を実行する。絶対パスをそのまま渡せる。相対パスはベースディレクトリからのもので、`..` は含めない。ユーザースコープの標準の構成（`~/info-hive/wiki/` と `~/info-hive/raw/`）では `python "${CLAUDE_PLUGIN_ROOT}/skills/info-hive/scripts/init_wiki.py" "<absolute-home-directory>/info-hive" --upgrade` を使う。以前の既定（`~/wiki/` と `~/wiki/raw/`）で作った wiki は `"<absolute-home-directory>" --wiki-dir wiki --raw-dir wiki/raw --upgrade` のまま使う。プロジェクトの既定の構成では、プロジェクトルートの絶対パスに `--upgrade` を付ける。プラグインのディレクトリに対して実行してはならない。
+1. `skills/info-hive/references/command-target.md` を読み、`resolve_target` または CLI の `--resolve` で対応する `<WIKI_ROOT>` と `<RAW_ROOT>` を決める。`--user` を選んだ場合はユーザースコープのパスを明示候補として渡す。未初期化または確認不能と返った場合は、診断を示して止まる。 raw が必須の操作として選択し、`needs_raw` の場合は対応する場所の明示指定を確認する。
+2. 手順 3 の `--plan-schema` をまず読み取り専用で実行できる。実行環境もアップグレードするときは、特定した wiki と現在の raw の根を `--wiki-dir` と `--raw-dir` に指定して、ベースディレクトリに対して `init_wiki.py --upgrade` を実行する。絶対パスをそのまま渡せる。相対パスはベースディレクトリからのもので、`..` は含めない。ユーザースコープの標準の構成（`~/info-hive/wiki/` と `~/info-hive/raw/`）では `python "${CLAUDE_PLUGIN_ROOT}/skills/info-hive/scripts/init_wiki.py" "<absolute-home-directory>/info-hive" --upgrade` を使う。以前の既定（`~/wiki/` と `~/wiki/raw/`）で作った wiki は `"<absolute-home-directory>" --wiki-dir wiki --raw-dir wiki/raw --upgrade` のまま使う。プロジェクトの既定の構成では、プロジェクトルートの絶対パスに `--upgrade` を付ける。プラグインのディレクトリに対して実行してはならない。
    - 過去に使った raw の根が明示されていれば、そのディレクトリを `--previous-raw-root "<パス>"` で渡す。複数あれば繰り返す。以前の別名が移動済みなら、当時の実体のパスが分かる場合にそれも渡せる。指定がなければ、過去の根が判明したときに引数を付けて再実行できることを伝える。
    - スクリプトは現在と指定済みの過去の根を `.wiki-cache/raw-roots.d/` に登録する。記録時のエラーを利用者に伝え、実行環境の JSON が `"status": "ready"` を示していない限り、アップグレードの完了を報告しない。ハッシュを持たない旧ページは引き続き lint で版未検証になる。
-3. スクリプトの "Upgrade required: <SCHEMA.md>" の出力を読む。そこに挙がっている、SCHEMA.md に欠けているセクションごとに、次のことを行う。
-   - `skills/info-hive/assets/SCHEMA.md.template` を開き、見出しが一致するセクションを探す。
-   - そのセクションの内容をユーザーに示し、`str_replace` でユーザーの SCHEMA.md に追記することを提案する。セクションごとに承認を待つ。SCHEMA.md はユーザーと一緒に改訂してきたものなので、黙って変更してはならない。
-   - ユーザーの SCHEMA.md が、追記すると衝突するような形でカスタマイズされている場合は、衝突をユーザーに示し、どう解決するか（見送る、末尾に追記する、手作業でマージする）を聞く。
+3. ライブ wiki の規約の差分を取る。公開版の規約を更新する場合は公開用の計画を使う。同じ基準ディレクトリと `--wiki-dir` で `init_wiki.py --plan-schema` を実行し、標準セクションの差分と `manual` に出た項目を示す。承認する見出しごとに `--section "## <見出し>"` を付け、`--plan-schema` で選んだ項目の差分を取り直す。確認後、同じ引数の `--plan-schema` を `--apply-schema-sha256 <plan_sha256>` に替えて適用する。固定の追記案と既存の独自規約が衝突する場合は、見送るか、別に手作業でマージするかを確認する。`manual` の項目は既存の規約と照らして個別に扱う。
 4. すべてのセクションをマージするか見送ったら、次の点を伝える。
    - `/wiki:overview` は求めたページだけに概要を作り、`assets/overview/` のサイドカーを git で管理する。`## Page overviews` の規約を提案し、取り込みのたびには生成しない。作業用の `.wiki-cache/` は無視する。古い wiki にひな形の `.gitignore` がない場合は、`.wiki-cache/` を無視する設定の追加を提案する。
    - グラフ層はオプトイン方式である。`graph:` の frontmatter がない既存のページもそのまま有効で、何も壊れない。

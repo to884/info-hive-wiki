@@ -76,6 +76,7 @@ from wiki_pages import (  # noqa: E402
     split_lines,
     extract_wikilinks,
     iter_page_files,
+    page_text,
     NOTICE_UNVERIFIED,
     capture_notices,
     link_warnings,
@@ -311,8 +312,7 @@ def _collect_pages(wiki_root: Path, cached_files: dict) -> tuple[list[dict], dic
             body = cache_page_body(sections)
         else:
             try:
-                # 先頭に BOM があっても読めるようにする。
-                text = raw.decode("utf-8-sig")
+                text = page_text(raw)
             except UnicodeDecodeError:
                 continue
             meta, body = parse_frontmatter(text)

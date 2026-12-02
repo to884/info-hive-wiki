@@ -389,6 +389,7 @@ class GraphPages(list):
 
     def __init__(self, walk):
         super().__init__()
+        self.walk = walk
         self.link_warnings = page_link_warnings(walk)
 
 
@@ -414,6 +415,7 @@ def collect_pages(wiki_root: Path) -> list[dict]:
             # as_posix は Windows の区切りだけを / にする。Linux でファイル名に含まれる \ は、そのまま残す
             # （/ に替えると、concepts/a\b.md が concepts/a/b.md と同じキーになる）。
             "disk_rel_path": rel.as_posix(),
+            "content_sha256": common.content_sha256(text),
             "slug": nfc(md_path.stem),
             "meta": meta,
             "body": body,
@@ -440,11 +442,14 @@ def read_ontology(path: Path) -> dict:
     extract と lint は、この関数で同じように読む。node_types[*].maps_from の type と kind は、ページの値と
     同じく、書かれた文字にそろえる（_maps_from_as_written）。ほかの値は PyYAML の値のままである。
     """
+    return parse_ontology(read_ontology_text(path), path)
+
+
+def read_ontology_text(path: Path) -> str:
     try:
-        text = Path(path).read_text(encoding="utf-8-sig")
+        return Path(path).read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError) as e:
         raise OntologyError(f"オントロジーを読めない（{path}）: {e}") from e
-    return parse_ontology(text, path)
 
 
 def parse_ontology(text: str, path="graph/ontology.yaml") -> dict:
@@ -938,7 +943,7 @@ def cleanup_outputs(guard: WriteGuard, staged: dict[str, tuple[Path, os.stat_res
 
 
 def stage_outputs(guard: WriteGuard, out_dir: Path, formats: list[str], nodes: list[dict], aliases: list[dict],
-                  edges: list[dict], report=None) -> dict[str, tuple[Path, os.stat_result]]:
+                  edges: list[dict], report=None, *, input_sha256=None) -> dict[str, tuple[Path, os.stat_result]]:
     """選んだ形式の成果物をすべて一時ファイルに書き、その場所と実体を返す。
 
     途中で失敗したら、書いた一時ファイルを消して例外を送出する。元の成果物には触れない。
@@ -964,7 +969,10 @@ def stage_outputs(guard: WriteGuard, out_dir: Path, formats: list[str], nodes: l
             current = guard.file_info(db_path)
             if current is None or not os.path.samestat(current, created):
                 raise Refused(db_path, "changed", "一時ファイルの実体が変わった")
-            build_sqlite(db_path, nodes, aliases, edges)
+            if input_sha256 is None:
+                build_sqlite(db_path, nodes, aliases, edges)
+            else:
+                build_sqlite(db_path, nodes, aliases, edges, input_sha256=input_sha256)
         if "jsonl" in formats:
             with open_temp("nodes.jsonl") as handle:
                 _write_lines(handle, sorted(nodes, key=lambda n: n["id"]))
@@ -1003,14 +1011,15 @@ def publish_outputs(guard: WriteGuard, out_dir: Path, staged: dict[str, tuple[Pa
 
 
 def write_outputs(out_dir: Path, formats: list[str], nodes: list[dict], aliases: list[dict],
-                  edges: list[dict], *, guard: WriteGuard | None = None, report=None) -> None:
+                  edges: list[dict], *, guard: WriteGuard | None = None, report=None, input_sha256=None) -> None:
     """成果物を作り直す。すべて書き終えてから置き換えるので、書いている途中で止まっても前の成果物が残る。"""
     guard = guard or WriteGuard(out_dir)
     names = [name for fmt in formats for name in FORMAT_OUTPUTS[fmt]]
     if report is not None:
         names.append(SEMANTIC_REPORT)
     check_outputs(guard, out_dir, names)
-    publish_outputs(guard, out_dir, stage_outputs(guard, out_dir, formats, nodes, aliases, edges, report))
+    publish_outputs(guard, out_dir, stage_outputs(guard, out_dir, formats, nodes, aliases, edges, report,
+                                                        input_sha256=input_sha256))
 
 
 def write_jsonl(out_dir: Path, nodes: list[dict], edges: list[dict]) -> None:
@@ -1022,7 +1031,7 @@ def write_sqlite(out_dir: Path, nodes: list[dict], aliases: list[dict], edges: l
     write_outputs(out_dir, ["sqlite"], nodes, aliases, edges)
 
 
-def build_sqlite(db_path: Path, nodes: list[dict], aliases: list[dict], edges: list[dict]) -> None:
+def build_sqlite(db_path: Path, nodes: list[dict], aliases: list[dict], edges: list[dict], *, input_sha256=None) -> None:
     """排他で作った空のファイルに新しいグラフの DB を作る。"""
     uri = db_path.absolute().as_uri()
     # UNC はホスト指定を使わず、パスの先頭に //server/share を置く。
@@ -1067,6 +1076,10 @@ def build_sqlite(db_path: Path, nodes: list[dict], aliases: list[dict], edges: l
             CREATE INDEX idx_edges_predicate ON edges(predicate);
             CREATE INDEX idx_edges_source ON edges(source);
         """)
+
+        if input_sha256 is not None:
+            conn.execute("CREATE TABLE graph_input (sha256 TEXT NOT NULL)")
+            conn.execute("INSERT INTO graph_input VALUES (?)", (input_sha256,))
 
         for n in sorted(nodes, key=lambda n: n["id"]):
             metadata_json = json.dumps(_normalize_for_json({
@@ -1302,7 +1315,12 @@ def main(*, capability=None):
     except common.GraphLayerDisabled as exc:
         common.report_disabled(exc)
         sys.exit(common.EXIT_GRAPH_DISABLED)
-    ontology = load_ontology(ontology_path)
+    try:
+        ontology_text = read_ontology_text(ontology_path)
+        ontology = parse_ontology(ontology_text, ontology_path)
+    except OntologyError as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(common.EXIT_BAD_ONTOLOGY)
 
     out_dir = scope.output.root if scope else args.out or (wiki / "graph")
     previous = None
@@ -1331,7 +1349,14 @@ def main(*, capability=None):
                 except (OSError, ValueError) as exc:
                     print(f"グラフの入力を処理できなかった: {exc}", file=sys.stderr)
                     sys.exit(1)
-                write_outputs(out_dir, formats, nodes, aliases, edges, guard=guard, report=report)
+                input_sha256 = None
+                walk = pages.walk
+                if (scope is None and args.ontology is None and "sqlite" in formats
+                        and not (walk.unknown or walk.unlistable) and len(walk.files) == len(pages)):
+                    input_sha256 = common.graph_input_sha256(
+                        ontology_text, ((page["disk_rel_path"], page["content_sha256"]) for page in pages))
+                write_outputs(out_dir, formats, nodes, aliases, edges, guard=guard, report=report,
+                              input_sha256=input_sha256)
     except common.ExtractBusy as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(1)

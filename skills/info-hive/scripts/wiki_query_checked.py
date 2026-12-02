@@ -186,7 +186,8 @@ def query(wiki, question, effort, executable, timeout):
     ]
     deadline = time.monotonic() + timeout
     location = json.dumps(wiki.as_posix(), ensure_ascii=False)
-    prompt = f"/wiki:query 対象 wiki の絶対パスは {location} です。wiki の更新は不要です。\n質問: {question}"
+    prompt = (f"/wiki:query 対象 wiki の絶対パスは {location} です。wiki の更新は不要です。"
+              f"これは端末からの照合経路です。\n質問: {question}")
     with subprocess.Popen(command, cwd=wiki, env=env, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8") as process:
         session = Session(process, wiki, deadline)

@@ -312,7 +312,7 @@ def pack(output, manifest, locations, expected):
         publish_exclusive(archive, output)
 
 
-def receive(bundle, expected=None):
+def receive(bundle, expected=None, *, unpack=True):
     """同じファイルハンドルで一覧と本文を検証し、承認時だけ作業領域を残す。"""
     folder = None
     try:
@@ -336,7 +336,8 @@ def receive(bundle, expected=None):
             if expected is not None:
                 if checksum != expected:
                     raise ValueError("確認した ZIP と内容が違います")
-                folder = Path(tempfile.mkdtemp(prefix="info-hive-import-"))
+                if unpack:
+                    folder = Path(tempfile.mkdtemp(prefix="info-hive-import-"))
             for name, info in files.items():
                 if archive.getinfo(name).file_size != info["size"]:
                     raise ValueError(f"サイズが一致しません: {name}")
@@ -372,8 +373,9 @@ def main(argv=None):
             cmd.add_argument("--allow-raw", type=Path, action="append", default=[])
         if action != "plan":
             cmd.add_argument("--zip", type=Path, required=True)
-        if action in ("pack", "unpack", "prepare"):
-            cmd.add_argument("--expect-sha256", required=True)
+        if action in ("pack", "unpack", "prepare", "inspect"):
+            cmd.add_argument("--expect-sha256", required=action != "inspect",
+                             help="照合する配布目録の SHA-256")
         if action == "prepare":
             cmd.add_argument("--index-section", nargs=2, action="append", default=[],
                              metavar=("記事の種類", "見出し"), help="単一索引の登録先の見出しを指定する")
@@ -389,7 +391,7 @@ def main(argv=None):
                              sections=dict(args.index_section), index_files=dict(args.index_file),
                              use_existing=args.use_existing)
         elif args.action in ("inspect", "unpack"):
-            result = receive(args.zip, getattr(args, "expect_sha256", None))
+            result = receive(args.zip, args.expect_sha256, unpack=args.action == "unpack")
         else:
             manifest, paths, omitted = make_plan(args.wiki, args.raw_root, args.page, related=not args.only,
                                                  include_raw=not args.without_raw, allow_raw=args.allow_raw)

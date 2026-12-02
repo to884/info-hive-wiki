@@ -359,6 +359,24 @@ def build_app(state: State, token: str, port: int):
         return await anyio.to_thread.run_sync(with_notices, fn, args, wiki_index_fallback)
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+    async def resolve_target(start: str, candidates: dict | None = None, project_only: bool = False,
+                             require_raw: bool = False) -> dict:
+        """コマンドの対象 wiki と対応する raw を決める。start はプロジェクトの絶対パス。
+
+        candidates の explicit、project、global には、それぞれの指定から得た wiki、raw の絶対パスと
+        判明した scope（user または project）を入れる。raw が必須の操作では require_raw を true にする。
+        """
+        from wiki_workspace import WorkspaceError, resolve_target as select_target
+
+        if not Path(start).is_absolute():
+            raise ToolError("start には絶対パスを指定してください")
+        try:
+            return await anyio.to_thread.run_sync(
+                lambda: select_target(Path(start), candidates, project_only=project_only, require_raw=require_raw))
+        except (OSError, ValueError, RuntimeError, WorkspaceError) as error:
+            raise ToolError(str(error)) from error
+
+    @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
     async def view(wiki: str, release_id: str | None = None) -> dict[str, str | None]:
         """wiki の読む版を確かめ、read_root と release_id を返す。ライブの release_id は null。
 
@@ -421,16 +439,22 @@ def build_app(state: State, token: str, port: int):
         """
         def run():
             from wiki_apply import publication_page, resolve_publication
+            from wiki_query_verify import page_receipt
 
-            release = resolve_publication(wiki_root(wiki), release_id)
+            root = wiki_root(wiki)
+            release = resolve_publication(root, release_id)
             if release:
-                return plain(publication_page(release, page))
+                found = plain(publication_page(release, page))
+                found["query_receipt"] = page_receipt(
+                    root, found["rel_path"], release.release_id, found["body"], found["meta"])
+                return found
             index = state.wiki(wiki)
             index.refresh()
             found = index.get_page(page)
             if found is None:
                 # 読まなかった場所や調べられなかった場所は、with_notices が誤りの文に添える
                 raise FileNotFoundError(f"ページが見つからない: {page}")
+            found["query_receipt"] = page_receipt(root, found["rel_path"], None, found["body"], found["meta"])
             return found
         return await offload(run, wiki_index_fallback=True)
 
@@ -452,26 +476,23 @@ def build_app(state: State, token: str, port: int):
         return await offload(run)
 
     @mcp.tool()
-    async def lint(wiki: str, soft_cap: int = 100, hard_cap: int = 200, soft_char_cap: int = 10000,
-                   hard_char_cap: int = 25000, required_fm: list[str] | None = None, suggest_pages: bool = False,
+    async def lint(wiki: str, soft_cap: int | None = None, hard_cap: int | None = None,
+                   soft_char_cap: int | None = None, hard_char_cap: int | None = None, required_fm: list[str] | None = None, suggest_pages: bool = False,
                    suggest_min: int = 5, graph: bool = True, allowed_tags: list[str] | None = None,
-                   raw_root: str | None = None, release_id: str | None = None) -> dict:
+                   raw_root: str | None = None, release_id: str | None = None, schema_policy: bool = False) -> dict:
         """wiki に lint をかけ、検出結果を返す。検査するだけで、wiki は直さない。
 
         結果は `wiki_lint.py --json` と同じ形（orphans、broken_links、oversized_hard などと summary）で、
-        引数も同じ意味を持つ（soft_cap と hard_cap は行数、soft_char_cap と hard_char_cap は空白を除いた
-        文字数）。SCHEMA.md が別の上限を決めている wiki では、その値を渡す。required_fm を省くと
-        type、title、tags、created、updated を必須にする。
-        allowed_tags には SCHEMA.md の「タグの体系」に並ぶタグを渡す。渡すと体系にないタグを unknown_tags に
-        挙げる。省くか空にするとタグの検査をせず、summary の unknown_tags は null になる。
+        schema_policy が真なら検査対象の版の SCHEMA.md にある定型設定を読む。明示した引数を優先する。
+        allowed_tags に空の配列を指定するとタグの検査をしない。
         raw_root は利用者が決めた現在の raw の根。wiki に記録された過去の根も使い、原本までの道を検査する。
         途中を調べなかった raw: は raw_paths_unchecked に出す。リンクも曖昧な raw: も書き換えない。
         graph が真なら、`wiki_graph_lint.py --json` の結果も graph に入れる。graph の state は、
         checked（findings に結果）、disabled（オントロジーがない。message に理由）、error（オントロジーを
         読めない）、skipped（graph が偽）のどれかになる。判定モデルを使う検査（--decide）は含めない。
         """
-        if min(soft_cap, hard_cap, soft_char_cap, hard_char_cap, suggest_min) < 1:
-            raise ToolError("上限と suggest_min は 1 以上にする")
+        if suggest_min < 1:
+            raise ToolError("suggest_min は 1 以上にする")
 
         def run():
             import wiki_lint
@@ -482,13 +503,17 @@ def build_app(state: State, token: str, port: int):
                 if raw_root is not None:
                     raise ValueError("公開版の lint にライブの raw は指定できません")
                 root = release.root
-            fields = list(required_fm) if required_fm is not None else list(wiki_lint.DEFAULT_REQUIRED_FM)
-            findings = wiki_lint.lint(wiki_lint.collect_pages(root), soft_cap, hard_cap, fields, suggest_pages,
-                                      suggest_min, soft_char_cap, hard_char_cap,
-                                      index_entries=wiki_lint.collect_index_entries(root),
-                                      allowed_tags=allowed_tags, wiki_root=root, wiki_root_given=root if release else Path(wiki),
-                                      raw_root=Path(raw_root) if raw_root is not None else None)
+            settings, warnings = wiki_lint.lint_policy(
+                root, read_schema=schema_policy, soft_cap=soft_cap, hard_cap=hard_cap, soft_char_cap=soft_char_cap,
+                hard_char_cap=hard_char_cap, required_fm=required_fm, allowed_tags=allowed_tags,
+            )
+            findings = wiki_lint.lint(wiki_lint.collect_pages(root), suggest_pages=suggest_pages,
+                                      suggest_min=suggest_min, index_entries=wiki_lint.collect_index_entries(root),
+                                      wiki_root=root, wiki_root_given=root if release else Path(wiki),
+                                      raw_root=Path(raw_root) if raw_root is not None else None, **settings)
             result = plain(findings)
+            if warnings:
+                result["policy_warnings"] = warnings
             result["graph"] = lint_graph(root) if graph else {"state": "skipped"}
             if release:
                 resolve_publication(release.wiki, release.release_id)
@@ -545,13 +570,14 @@ def build_app(state: State, token: str, port: int):
     async def graph(wiki: str, command: Literal["neighbors", "edges", "path", "facts"], node: str | None = None,
                     subject: str | None = None, predicate: str | None = None, from_node: str | None = None,
                     to_node: str | None = None, max_depth: int = 6, about: str | None = None,
-                    release_id: str | None = None) -> dict:
+                    release_id: str | None = None, check_freshness: bool = False) -> dict:
         """wiki のグラフ（`<wiki>/graph/graph.sqlite`）に問い合わせる。結果は `wiki_graph_query.py --json` と同じ形。
 
         command ごとに要る引数: neighbors は node（1 ホップ先のノード）、edges は subject（と任意の
         predicate）、path は from_node と to_node（有向の最短経路。max_depth まで）、facts は about（出る
         エッジと入るエッジ）。ノード ID は `concept:消費税` のような形で、NFC にそろえてから探す。
-        グラフはナビゲーション用の索引にすぎない。重要な主張は、エッジの source のページで確かめる。
+        グラフはナビゲーション用の索引である。重要な主張は、エッジの source のページで確かめる。
+        check_freshness が true のとき、fresh、stale、unverified、公開版の published のいずれかを返す。
         オントロジーがない wiki と、graph.sqlite がまだない wiki ではエラーになる（グラフの DB は
         wiki_graph_extract.py が作る。このツールは DB を作らず、読み取り専用で開く）。
         """
@@ -565,7 +591,7 @@ def build_app(state: State, token: str, port: int):
             try:
                 result = wiki_graph_query.run_query(root, command, node=node, subject=subject, predicate=predicate,
                                                     start=from_node, goal=to_node, max_depth=max_depth, about=about,
-                                                    release_id=release_id)
+                                                    release_id=release_id, check_freshness=check_freshness)
             except wiki_graph_common.GraphLayerDisabled as exc:
                 raise ValueError(wiki_graph_common.disabled_message(exc)) from exc
             return plain(result)

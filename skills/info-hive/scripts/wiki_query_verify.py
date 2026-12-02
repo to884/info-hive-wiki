@@ -1,17 +1,22 @@
-"""Claude Code のツール結果から wiki の版と全引用本文を照合する。"""
+"""wiki の版と引用先を、取得した本文またはその指紋と照合する。"""
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+import argparse
 import json
+import sys
+import string
 from pathlib import Path, PureWindowsPath
 import re
 from urllib.parse import unquote, urlsplit
 from urllib.request import url2pathname
 
-from wiki_apply import view_info
+from wiki_apply import digest, encoded, view_info
 from wiki_mcp_common import CHECKED_QUERY_TOOLS as READERS
-from wiki_pages import clean_link_target, iter_page_files, new_parser, read_user_file
+from wiki_pages import clean_link_target, is_page_path, iter_page_files, new_parser, read_user_file, walk_index_files
 from wiki_search import parse_frontmatter
+from wiki_text import posix_rel
+from wiki_initialized import NotInitialized, resolve as initialized_wiki
 
 PREFIX = "mcp__plugin_wiki_wiki__"
 ARTICLES = {"sources", "concepts", "entities", "synthesis"}
@@ -104,6 +109,24 @@ def cited_targets(answer, root):
             targets[href] = (clean_link_target(resolved.relative_to(root).as_posix())
                              if resolved.is_relative_to(root) else None)
     return targets
+
+
+def citation_paths(answer, root, *, include_records=False):
+    by_path, by_slug = defaultdict(list), defaultdict(list)
+    for path in iter_page_files(root):
+        by_path[clean_link_target(path.relative_to(root).as_posix())].append(path)
+        by_slug[clean_link_target(path.name)].append(path)
+    if include_records:
+        records = [found.rel for found in walk_index_files(root).files]
+        if (root / "log.md").is_file():
+            records.append("log.md")
+        for name in records:
+            by_path[clean_link_target(name)].append(root / name)
+    for cite, key in sorted(cited_targets(answer, root).items()):
+        if key in {"SCHEMA", "index"}:
+            continue
+        matches = by_path.get(key) or by_slug.get(key, ())
+        yield cite, matches[0] if len(matches) == 1 else None
 
 
 def texts(root, calls, *, get_page, release):
@@ -218,24 +241,11 @@ def verify(wiki, calls, answer, tools):
 
     bodies = {path: call for path, call in complete.items()
               if path not in {root / "SCHEMA.md", root / "index.md"} and call.start > index.end}
-    citations = cited_targets(answer, root)
-    paths = iter_page_files(root)
-    by_path = {clean_link_target(path.relative_to(root).as_posix()): path.resolve() for path in paths}
-    slugs = defaultdict(list)
-    for path in paths:
-        slugs[clean_link_target(path.name)].append(path.resolve())
     missing = []
     used = []
-    for cite, key in sorted(citations.items()):
-        if key in {"SCHEMA", "index"}:
-            # 規約とトップ索引は、先に全文を確認している。
-            continue
-        if key in by_path:
-            matches = [by_path[key]]
-        else:
-            matches = slugs.get(key, ())
-        if len(matches) == 1 and matches[0] in bodies:
-            used.append(bodies[matches[0]])
+    for cite, path in citation_paths(answer, root):
+        if path in bodies:
+            used.append(bodies[path])
         else:
             missing.append(cite)
     if missing:
@@ -250,3 +260,158 @@ def verify(wiki, calls, answer, tools):
     if current.get("release_id") != release or not same(current.get("read_root"), root):
         return Verdict(reason="回答時点で同じ版を確認できませんでした。")
     return Verdict(passed=True, reason="")
+
+
+def page_receipt(wiki, rel_path, release_id, body, meta):
+    return {"wiki": str(Path(wiki).resolve()), "rel_path": posix_rel(rel_path), "release_id": release_id,
+            "body_sha256": digest(body.encode("utf-8")), "meta_sha256": digest(encoded(meta))}
+
+
+def query_basis(wiki, release_id=None):
+    wiki = initialized_wiki(wiki)
+    opened = view_info(wiki, release_id)
+    root = Path(opened["read_root"]).resolve()
+    schema = read_user_file(root / "SCHEMA.md", root)
+    index = read_user_file(root / "index.md", root)
+    if view_info(wiki, opened["release_id"]) != opened:
+        raise ValueError("規約と索引の読み取り中に版が変わりました")
+    basis = digest(encoded([str(wiki), opened, schema, index]))
+    return {**opened, "wiki": str(wiki), "basis_sha256": basis, "schema": schema, "index": index}
+
+
+def query_page(wiki, name, release_id=None):
+    wiki = initialized_wiki(wiki)
+    opened = view_info(wiki, release_id)
+    root = Path(opened["read_root"]).resolve()
+    target = Path(name)
+    if target.is_absolute() or target.drive or ".." in target.parts:
+        raise ValueError("wiki の相対パスで記事を指定してください")
+    candidate = root / target
+    record = (target.as_posix() in {"index.md", "SCHEMA.md", "log.md"} or
+              (target.parts and target.parts[0] == "indexes" and target.suffix.casefold() == ".md"
+               and not any(component.startswith(".") for component in target.parts)))
+    if not record and not is_page_path(target.as_posix(), native=True):
+        raise ValueError(f"引用の対象を見つけられない: {name}")
+    meta, body = parse_frontmatter(read_user_file(candidate, root))
+    if view_info(wiki, opened["release_id"]) != opened:
+        raise ValueError("本文を読んだ版を確認できません")
+    return {"meta": meta, "body": body,
+            "query_receipt": page_receipt(wiki, target.as_posix(), opened["release_id"], body, meta)}
+
+
+def search_notice(question, searches, release_id):
+    shown = []
+    reworded = False
+    for search in searches:
+        if not isinstance(search, dict) or search.get("release_id") != release_id:
+            raise ValueError("検索の版が一致しません")
+        term = search.get("query")
+        if not isinstance(term, str) or not term.strip():
+            raise ValueError("実際に検索した語を指定してください")
+        if term in question:
+            if term not in shown:
+                shown.append(term)
+        else:
+            reworded = True
+    if not shown:
+        return "言い換えた語で検索しました。" if reworded else ""
+    escape = str.maketrans({ch: "\\" + ch for ch in string.punctuation})
+    quoted = ["「" + " ".join(term.split()).translate(escape) + "」" for term in shown]
+    note = "、".join(quoted) + "で検索し、言い換えた語でも探しました。" if reworded else "、".join(quoted) + "で検索しました。"
+    return note
+
+
+def confidence_levels(conclusions):
+    ranks = {"low": 0, "medium": 1, "high": 2}
+    labels = ("低", "中", "高")
+    results = []
+    for conclusion in conclusions:
+        if not isinstance(conclusion, dict):
+            raise ValueError("結論ごとの前提と上限を指定してください")
+        premises, caps = conclusion.get("premises"), conclusion.get("caps", [])
+        interpreted = conclusion.get("adds_judgment", False)
+        if (not isinstance(premises, list) or not isinstance(caps, list) or not isinstance(interpreted, bool)
+                or any(not isinstance(level, str) or level not in ranks for level in premises + caps)):
+            raise ValueError("前提と上限には high、medium、low のいずれかを指定してください")
+        results.append(labels[min([ranks[level] for level in premises + caps] + [1 if interpreted else 2])]
+                       if premises else None)
+    return results
+
+
+def check_answer(wiki, request):
+    if not isinstance(request, dict):
+        raise ValueError("回答案を JSON オブジェクトで指定してください")
+    answer, question = request.get("answer"), request.get("question")
+    pages, searches, conclusions = (request.get(key, []) for key in ("pages", "searches", "conclusions"))
+    if (not isinstance(answer, str) or not isinstance(question, str) or
+            any(not isinstance(values, list) for values in (pages, searches, conclusions)) or
+            "release_id" not in request):
+        raise ValueError("answer、question と release_id を指定してください")
+    release = request["release_id"]
+    if release is not None and not isinstance(release, str):
+        raise ValueError("版 ID を確認できません")
+    basis = query_basis(wiki, release)
+    if release != basis["release_id"] or request.get("basis_sha256") != basis["basis_sha256"]:
+        raise ValueError("規約・索引または版が変わりました。open から読み直してください")
+    root = Path(basis["read_root"]).resolve()
+    supplied = {encoded(item) for item in pages if isinstance(item, dict)}
+    missing = []
+    for cite, path in citation_paths(answer, root, include_records=True):
+        if path is not None:
+            rel = path.relative_to(root).as_posix()
+            meta, body = parse_frontmatter(read_user_file(path, root))
+            current = page_receipt(wiki, rel, release, body, meta)
+            if encoded(current) in supplied:
+                continue
+        missing.append(cite)
+    if missing:
+        return {"status": "rejected", "missing": missing}
+    if query_basis(wiki, release)["basis_sha256"] != basis["basis_sha256"]:
+        raise ValueError("回答の照合中に規約・索引または版が変わりました")
+    levels = confidence_levels(conclusions)
+
+    def format_level(match):
+        position = int(match[1]) - 1
+        if not 0 <= position < len(levels) or levels[position] is None:
+            raise ValueError("信頼度を付ける結論を確認できません")
+        return f"**信頼度（confidence）: {levels[position]}**"
+
+    answer = re.sub(r"\{\{confidence:([0-9]+)\}\}", format_level, answer)
+    return {"status": "checked", "answer": answer,
+            "search_note": search_notice(question, searches, release), "confidence": levels}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    for command in ("open", "page", "check"):
+        action = sub.add_parser(command)
+        action.add_argument("--wiki", required=True, type=Path)
+        if command == "page":
+            action.add_argument("--release-id")
+            action.add_argument("--page", required=True)
+        if command == "check":
+            action.add_argument("--request", required=True, type=Path)
+    args = parser.parse_args()
+    try:
+        args.wiki = initialized_wiki(args.wiki)
+        if args.command == "open":
+            result = query_basis(args.wiki)
+        elif args.command == "page":
+            result = query_page(args.wiki, args.page, args.release_id)
+        else:
+            result = check_answer(args.wiki, json.loads(args.request.read_text(encoding="utf-8-sig")))
+        print(json.dumps(result, ensure_ascii=False))
+        return 2 if result.get("status") == "rejected" else 0
+    except NotInitialized as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    except (OSError, ValueError) as exc:
+        print(json.dumps({"status": "rejected", "reason": str(exc)}, ensure_ascii=False))
+        return 2
+
+
+if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")
+    sys.exit(main())

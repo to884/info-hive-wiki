@@ -235,10 +235,31 @@ def refuse_live_semantic_graph(wiki):
             raise QueryError("形式2のライブグラフは照会できません。固定公開版を指定してください")
 
 
+def graph_freshness(conn, wiki, ontology_path, walk):
+    from wiki_pages import read_user_file
+
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='graph_input'").fetchone():
+        return {"state": "unverified", "message": "このグラフには抽出時の入力の記録がありません。"}
+    stored = conn.execute("SELECT sha256 FROM graph_input").fetchall()
+    if len(stored) != 1 or walk.unknown or walk.unlistable:
+        return {"state": "unverified", "message": "グラフの入力をすべて確認できません。"}
+    try:
+        root = wiki.absolute()
+        ontology = read_user_file(ontology_path.absolute(), root)
+        current = common.graph_input_sha256(ontology, (
+            (entry.rel, common.content_sha256(read_user_file(root / entry.rel, root))) for entry in walk.files
+        ))
+    except (OSError, ValueError):
+        return {"state": "unverified", "message": "グラフの入力をすべて確認できません。"}
+    if stored[0][0] != current:
+        return {"state": "stale", "message": "グラフの抽出後に入力が変わりました。/wiki:graph extract で更新できます。"}
+    return {"state": "fresh"}
+
+
 def run_query(wiki: Path, command: str, *, node: str | None = None, subject: str | None = None,
               predicate: str | None = None, start: str | None = None, goal: str | None = None,
               max_depth: int = 6, about: str | None = None, db: Path | None = None,
-              release_id: str | None = None) -> dict:
+              release_id: str | None = None, check_freshness: bool = False) -> dict:
     """1 つの問い合わせを実行して結果を返す。CLI と MCP の graph ツールが使う。
 
     db を省くと、extract、lint と同じくオントロジーの有無でグラフ層が有効かを決め、なければ
@@ -269,8 +290,9 @@ def run_query(wiki: Path, command: str, *, node: str | None = None, subject: str
         raise QueryError(f"{command} には {required[command][0]} が要る")
     if command == "path" and not (start and goal):
         raise QueryError("path には from と to が要る")
-    if db is None:
-        common.require_ontology(wiki)
+    ontology_path = common.require_ontology(wiki) if db is None else None
+    import wiki_pages
+    walk = wiki_pages.walk_pages(wiki)
     conn = open_db(Path(db) if db else wiki / "graph" / "graph.sqlite")
     try:
         if release and release.invalidated_assessments:
@@ -286,12 +308,18 @@ def run_query(wiki: Path, command: str, *, node: str | None = None, subject: str
             result = cmd_path(conn, start, goal, max_depth)
         else:
             result = cmd_facts(conn, about)
+        if check_freshness:
+            if release:
+                result["freshness"] = {"state": "published"}
+            elif ontology_path is None:
+                result["freshness"] = {"state": "unverified", "message": "指定した DB の抽出元を確認していません。"}
+            else:
+                result["freshness"] = graph_freshness(conn, wiki, ontology_path, walk)
     finally:
         conn.close()
     # グラフは、リンクなので読まなかったページを含まない（抽出も同じ走査を使う。info-hive-dev の ADR-0029）。
     # CLI と MCP の graph の結果に、同じ欄で知らせる
-    import wiki_pages
-    result["link_warnings"] = wiki_pages.link_warnings(wiki_pages.walk_pages(wiki))
+    result["link_warnings"] = wiki_pages.link_warnings(walk)
     if release:
         if resolve_publication(release.wiki, release.release_id) != release:
             raise QueryError("グラフの読取中に復元の照合状態が変わりました")
@@ -303,6 +331,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("wiki", type=Path, help="wiki のディレクトリ")
     parser.add_argument("--db", type=Path, help="graph.sqlite のパス（既定: <wiki>/graph/graph.sqlite）")
+    parser.add_argument("--check-freshness", action="store_true", help="抽出時の入力を現在の入力と照合する")
     parser.add_argument("--release-id", help="問い合わせる公開版")
     parser.add_argument("--json", action="store_true", help="テキストの代わりに JSON を出力する。キーは英語のまま")
 
@@ -333,7 +362,7 @@ def main():
                            subject=getattr(args, "subject", None), predicate=getattr(args, "predicate", None),
                            start=getattr(args, "from", None), goal=getattr(args, "to", None),
                            max_depth=getattr(args, "max_depth", 6), about=getattr(args, "about", None),
-                           db=args.db, release_id=args.release_id)
+                           db=args.db, release_id=args.release_id, check_freshness=args.check_freshness)
     except common.GraphLayerDisabled as exc:
         common.report_disabled(exc)
         sys.exit(common.EXIT_GRAPH_DISABLED)
@@ -345,6 +374,8 @@ def main():
         print(json.dumps(result, indent=2, default=str, ensure_ascii=False))
     else:
         print(render(result, args.command))
+        if message := result.get("freshness", {}).get("message"):
+            print(message)
 
 
 if __name__ == "__main__":

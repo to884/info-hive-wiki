@@ -10,14 +10,14 @@ wiki の健全性のチェックである。操作のたびにではなく、決
 
 ## 手順 1: 構造の lint をかける
 
-現在の raw の根は `/wiki:ingest` と同じ順（利用者の明示、プロジェクトの指示、グローバルの指示、既定の `raw/`）で決める。MCP には `raw_root`、CLI には `--raw-root "<RAW_ROOT>"` を渡す。lint は過去の根の記録 `.wiki-cache/raw-roots.d/` も読み、該当する根から原本までの道を調べる。根が分からない原本は途中の道が未検査であることを `raw_paths_unchecked` に出す。現在の根が指定されず、過去の根にも含まれない rag の絶対パスを外の原本と扱ったときも、範囲が未確認であることを同じ欄に出す。
+現在の raw の根は `/wiki:ingest` と同じ順（利用者の明示、プロジェクトの指示、グローバルの指示、既定の `raw/`）で決める。MCP には `raw_root`、CLI には `--raw-root "<RAW_ROOT>"` を渡す。公開版の検査ではライブの raw の根を渡さない。lint は過去の根の記録 `.wiki-cache/raw-roots.d/` も読み、該当する根から原本までの道を調べる。根が分からない原本は途中の道が未検査であることを `raw_paths_unchecked` に出す。現在の根が指定されず、過去の根にも含まれない rag の絶対パスを外の原本と扱ったときも、範囲が未確認であることを同じ欄に出す。
 
-まず wiki の MCP サーバーのツール `lint` を使う。`wiki` に wiki のルートの絶対パスを渡す。`SCHEMA.md` がページの大きさの上限や必須の frontmatter を既定と違う値に決めている場合は、`soft_cap`、`hard_cap`、`soft_char_cap`、`hard_char_cap`、`required_fm` にその値を渡す。`SCHEMA.md` の「タグの体系」にタグが並んでいれば、そのタグをすべて `allowed_tags` に配列で渡す（CLI では `--allowed-tags` にカンマ区切りで渡す）。「構成の例」に挙げたタグも、この wiki で使っているなら含める。体系がひな形のまま空なら渡さない。渡さないとタグの検査はせず、`summary.unknown_tags` は `null`（0 ではない）になる。結果は下の CLI の `--json` と同じ形である。wiki に任意のグラフ層がある（`wiki/graph/ontology.yaml` がある）場合は、グラフの lint の結果も `graph.findings` に入る（`graph.state` が `checked`）。`disabled` はオントロジーがないこと、`error` はオントロジーを読めないことを表す。
+まず wiki の MCP サーバーのツール `lint` を使う。`wiki` に wiki のルートの絶対パスを渡す。通常の lint は `schema_policy=true`（CLI は `--schema-policy`）を指定する。検査対象の版の `SCHEMA.md` にある定型の上限、必須欄、タグの設定を読み、明示引数を優先する。`policy_warnings` があれば利用者に伝える。公開版では固定した版 ID を渡す。 結果は下の CLI の `--json` と同じ形である。wiki に任意のグラフ層がある（`wiki/graph/ontology.yaml` がある）場合は、グラフの lint の結果も `graph.findings` に入る（`graph.state` が `checked`）。`disabled` はオントロジーがないこと、`error` はオントロジーを読めないことを表す。
 
 ツールが使えないときは、スクリプトを実行する。使い分けは `SKILL.md` の「MCP のツールと CLI の使い分け」にある。
 
 ```bash
-python "<skill-root>/scripts/wiki_lint.py" wiki/ --raw-root "<RAW_ROOT>"
+python "<skill-root>/scripts/wiki_lint.py" wiki/ --schema-policy --raw-root "<RAW_ROOT>"
 ```
 
 `wiki/` は実際の wiki のディレクトリに置き換える。省くと、作業領域の設定（`.info-hive/workspace.json`）の `dirs.wiki`、設定がなければ `./wiki` を使う。設定が壊れているときは理由を書いて終了コード 1 で止まる。
@@ -48,7 +48,7 @@ lint のレポートには、次のものが含まれる。
 - **出典の参照切れ**（`unresolved_sources`）: frontmatter の `sources:` に、ないページ（`reason` が `missing`）か、`type` が `source` でないページ（`not_source`）を書いているもの。`sources_consulted` は種類を問わないので見ない。
 - **原本がない**（`missing_raw`）: 共通の raw 解決で一致する原本がないもの。wiki の与えられた綴りと解決した綴りから、wiki の根、親、ページのディレクトリを基準にする。session_id のあるページは wiki の親だけを使う。raw_sha256 があれば版を照らし、なければ session_id / url / final_url で身元を照らす。URL は見ない。リンクや曖昧さは missing_raw に混ぜない。ファイルはあるが版・身元が違うときは mismatches に候補と理由を出し、物理的な欠落と区別する。
 - **raw の参照の留保**: `raw_ambiguous` は候補が複数ある参照、`raw_unknown` は途中の `..` や読み取りの失敗などで解けない参照、`raw_version_unverified` は SHA-256 の版を照らせない参照、`raw_paths_unchecked` は根が分からず途中を検査していない参照、`raw_outside` は隠し項目など記事の対象外の参照。候補と理由を利用者に知らせる。既存の raw: を自動で直さず、曖昧な候補を選ばない。
-- **タグの体系にないタグ**（`unknown_tags`）: `allowed_tags`（`--allowed-tags`）を渡したときだけ、そこにないタグを持つページを挙げる。タグは NFKC にそろえてから比べる。
+- **タグの体系にないタグ**（`unknown_tags`）: 定型規約か明示引数で許可タグを指定したとき、そこにないタグを持つページを挙げる。タグは NFKC にそろえてから比べる。
 - **字幕の訂正と留保の食い違い**（`caption_corrections`）: YouTube の動画の raw を `raw` に持つ要約ページと、`〔訂正 …〕`、`〔留保 …〕` の印のあるページを、raw と照らす（info-hive-dev の ADR-0027）。定義の字幕の語が raw の行にないもの、根拠の場所に訂正した語がないもの、印と定義の対応の誤り、印の直前の本文の末尾が語と合わないもの、要約ページの間で食い違う定義、書かれた `confidence` と計算した値の違いを挙げる。各項目は `path`、`line`、`code`、`message` を持つ。直し方は `ingest-workflow.md` の「字幕の訂正と留保」と「confidence の決め方」に従い、ユーザーの承認を得てからページを直す。raw は直さない。
 - **記事のリンク**（`links`）: wiki の記事（ページ、最上位の `index.md`、`log.md`、`SCHEMA.md`、`indexes/` の下の索引）か、記事までの途中のディレクトリが、シンボリックリンク（`symlink`）、ジャンクション（`junction`）、名前の代理のリパースポイント（`reparse`。Windows のマウントしたフォルダーなど）、ハードリンク（`hardlink`。リンクの数が 2 以上のふつうのファイル）であるもの。wiki と raw の記事にはリンクを置かない（info-hive-dev の ADR-0029）。リンクの記事は、検索、閲覧、統計、グラフ、lint のどれも読まない。読まないページへの wikilink は、リンク切れとしては挙げない（ここで挙げる）。リンクのディレクトリの下のページへの wikilink は、名前が分からないので、リンク切れとして挙がる。wiki の根そのものと、その祖先のリンクは許す。記事でないもの（`.git/`、`.wiki-cache/`、`graph/`、`assets/`、`raw/` の中で `raw:` から指されていないもの、`.md` でないファイル）のリンクは挙げない。raw の側は source ページの `raw:` が指すファイルかディレクトリを調べ、`scope: "raw"`、`source`、`raw` と、拒んだ場所・種類・起点を返す。ディレクトリ内の隠し項目は除く。`raw_root` そのものと祖先のリンクを許す。`rag_job_id` のあるページの、wiki と指定された raw の根の外の絶対パスは外の原本なので調べない。`summary.links_raw` は raw 側の件数で、0 も検査済みを表す。調べられなかった項目（一覧を作れないディレクトリ、属性を取れない項目）は `links_unchecked` に挙がる。
 - **日本語の書き損じ**: 英語のキーと日本語の別名を両方書いている frontmatter（`title` と `タイトル` など）、キーのあとが全角の「：」になっている frontmatter、リストの値を「、」で区切っている frontmatter、全角の「｜」か「＃」を使った wikilink、`created`・`updated`・`ingested` の日付が `YYYY-MM-DD` の形になっていないページ、文字列の値が二重引用符で囲まれていない frontmatter（`unquoted_strings`。配列の要素も含む。日付と数値は対象外）。
@@ -136,7 +136,7 @@ lint のレポートには、次のものが含まれる。
 参照されているのに、まだページになっていないものを探す。ツールの `lint` に `suggest_pages=true` を渡すか、次を実行する。
 
 ```bash
-python "<skill-root>/scripts/wiki_lint.py" wiki/ --raw-root "<RAW_ROOT>" --suggest-pages
+python "<skill-root>/scripts/wiki_lint.py" wiki/ --schema-policy --raw-root "<RAW_ROOT>" --suggest-pages
 ```
 
 多くのページ（既定では 5 ページ以上。`--suggest-min` で変えられる）に出てくるのに専用のページがない、エンティティやコンセプトらしい語を見つける。候補にするのは、3 文字以上のカタカナ語、3 文字以上の漢字の並び（「消費税」「仕入税額控除」など）、大文字で始まる英語の語句で、題名かスラッグが同じページがすでにあるものは除き、出てくるページの多い順に最大 30 件を挙げる。漢字の並びは途中で切らずに数えるので、「消費税率」は「消費税」とは別の語になる。どれを独立したページにし、どれを本文での言及のままにするかは、ユーザーが決められる。
