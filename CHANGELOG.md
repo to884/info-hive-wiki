@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-02
+
 ### 追加
 
 - `/wiki:query` で未決事項や提案中の記事を引用すると、更新日を添え、その後の決定を確認するよう促す。回答を照合する `check` は、グラフの状態を読むため `uv run --script` で実行する。
@@ -1344,7 +1346,8 @@ Web ページの取得（`wiki_fetch.py`）が、Medium の記事の図とコー
 [0.2.0]: https://github.com/to884/info-hive-wiki/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/to884/info-hive-wiki/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/to884/info-hive-wiki/releases/tag/v0.1.0
-[Unreleased]: https://github.com/to884/info-hive-wiki/compare/v0.57.3...HEAD
+[Unreleased]: https://github.com/to884/info-hive-wiki/compare/v0.58.0...HEAD
+[0.58.0]: https://github.com/to884/info-hive-wiki/compare/v0.57.3...v0.58.0
 [0.57.3]: https://github.com/to884/info-hive-wiki/compare/v0.57.2...v0.57.3
 [0.57.2]: https://github.com/to884/info-hive-wiki/compare/v0.57.1...v0.57.2
 [0.57.0]: https://github.com/to884/info-hive-wiki/releases/tag/v0.57.0
