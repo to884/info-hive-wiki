@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+## [0.57.2] - 2026-12-02
+
+### 変更
+
+- スキルの共通指示を短くし、取り込みでは資料の判定後にローカル資料、PDF、Web、YouTube、会話履歴に対応する手順を読む。対象 wiki の版の確認、原本の照合、差分の承認は資料に応じた手順で行う。
+
 ## [0.57.1] - 2026-12-02
 
 ### 修正
@@ -1328,7 +1334,8 @@ Web ページの取得（`wiki_fetch.py`）が、Medium の記事の図とコー
 [0.2.0]: https://github.com/to884/info-hive-wiki/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/to884/info-hive-wiki/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/to884/info-hive-wiki/releases/tag/v0.1.0
-[Unreleased]: https://github.com/to884/info-hive-wiki/compare/v0.57.0...HEAD
+[Unreleased]: https://github.com/to884/info-hive-wiki/compare/v0.57.2...HEAD
+[0.57.2]: https://github.com/to884/info-hive-wiki/compare/v0.57.1...v0.57.2
 [0.57.0]: https://github.com/to884/info-hive-wiki/releases/tag/v0.57.0
 [0.50.3]: https://github.com/to884/info-hive-wiki/compare/441fb43a24f8ef4060168ed20bcf22b7055a7eca...d2fc51307781104d4c81e020c031f033f6294f6c
 [0.50.2]: https://github.com/to884/info-hive-wiki/compare/4c699493c80840ccb9356bb0506f22b3e59e9a3e...9b6a91dd8d2575d57c990e60aa1962a4510b39b4

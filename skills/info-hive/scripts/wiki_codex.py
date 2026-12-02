@@ -37,15 +37,7 @@ HEADER = """# Codex での操作
 - `/wiki:*` に対応する呼び出しは `$wiki:info-hive <操作>` である。
 - MCP のツールは、このセッションで表示された名前で呼ぶ。Claude Code のツール名を推測しない。
 - Read / Write / Edit / str_replace は、Codex のファイル読み取りと差分編集に読み替える。
-- Codex には `wiki:web-raw` がない。Web の raw は `references/web-raw.md` の W1〜W8 を自分で実行する。
-  Web の raw を処理するときは Claude CLI、Agent ツール、Sonnet の起動は行わない。
-  モデルの表示名は実際に使っている自分の名前にする。
-- `ingest session` は実行中の Codex の会話を取り込む。S1 の Codex の手順で
-  `locate --host codex --current` の `transcript` と `before` を使い、依頼を含むターン全体より前の範囲に固定する。
-  `session:<ID>` は Codex の ID として読む。明示した Claude Code の JSONL は従来どおり扱う。
 - エージェントのメモリとの連携には `AGENTS.md` を使う。既存の内容を保ち、手順どおり利用者に内容を示す。
-- PDF では、このセッションに rag のツールがなければ、共通の PDF の取り込みの手順に従う。
-  rag プラグインの Codex 対応や自動導入を前提にしない。
 
 ---
 
