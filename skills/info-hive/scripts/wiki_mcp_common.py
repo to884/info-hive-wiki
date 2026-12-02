@@ -61,13 +61,14 @@ SCRIPTS = Path(__file__).resolve().parent
 SERVER_FILES = ("wiki_mcp_common.py", "wiki_mcp_server.py", "wiki_index.py", "wiki_search.py", "wiki_tokens.py",
                 "wiki_text.py",
                 "wiki_pages.py", "wiki_lint.py", "wiki_stats.py", "wiki_workspace.py", "wiki_initialized.py",
-                "wiki_graph_common.py", "wiki_graph_query.py",
+                "wiki_graph_common.py", "wiki_graph_query.py", "wiki_query_verify.py",
                 "wiki_graph_lint.py", "wiki_graph_extract.py",
                 # ADR-0029 の実装で足した。サーバーが関数の中で遅れて読み込むものも入れる（MCP の lint が wiki_captions を、
                 # それが閲覧の中核を、検索が判定のレイヤーを読み込む）。足りているかは tests/wiki/test_wiki_links.py が確かめる
                 "wiki_overview.py", "wiki_links.py", "wiki_raw.py", "wiki_decide.py", "wiki_captions.py", "wiki_browse_core.py", "wiki_browse_fs.py",
                 "wiki_browse_highlight.py",
                 "wiki_fetch.py", "wiki_rawcheck.py", "wiki_youtube_url.py", "wiki_fsguard.py", "wiki_raw_roots.py",
+                "wiki_raw_ingest.py", "wiki_encoding.py",
                 "wiki_apply.py", "wiki_live_apply.py", "wiki_public_save.py", "wiki_public_projection.py",
                 "wiki_semantic_format.py", "wiki_semantic_model.py", "wiki_semantic_reader.py",
                 # P3 の形式の遷移の照合。公開の書く段が遅れて読み込む。MCP から意味の書込みは公開しない
