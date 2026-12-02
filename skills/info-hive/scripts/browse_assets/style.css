@@ -366,6 +366,7 @@ pre code { background: none; padding: 0; font-size: var(--fontSizeBase300); over
 :root:has(.wiki-image-preview[open]) { overflow: hidden; }
 .wiki-image-preview[open] {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   gap: var(--spacingVerticalM);
   width: calc(100vw - 2 * var(--spacingHorizontalM)); max-width: 90em;
@@ -374,8 +375,36 @@ pre code { background: none; padding: 0; font-size: var(--fontSizeBase300); over
   overflow: hidden;
 }
 .wiki-image-preview, .wiki-image-preview::backdrop { transition: none; }
-.wiki-image-preview-close { justify-self: end; }
-.wiki-image-preview-img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.wiki-image-preview-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: var(--spacingHorizontalXXS);
+}
+.wiki-image-preview-viewport {
+  display: flex;
+  overflow: hidden;
+  overflow-anchor: none;
+  touch-action: pinch-zoom;
+  user-select: none;
+}
+.wiki-image-preview-viewport.is-pannable { cursor: grab; }
+.wiki-image-preview-viewport.is-panning { cursor: grabbing; }
+.wiki-image-preview-size {
+  position: relative;
+  flex: none;
+  margin: auto;
+  width: calc(var(--wiki-image-preview-width) * var(--wiki-image-preview-zoom));
+  height: calc(var(--wiki-image-preview-height) * var(--wiki-image-preview-zoom));
+}
+.wiki-image-preview-img { display: block; flex: none; margin: auto; max-width: none; object-fit: contain; }
+.wiki-image-preview-size > .wiki-image-preview-img {
+  position: absolute;
+  inset: 0 auto auto 0;
+  margin: 0;
+  transform-origin: top left;
+  transform: scale(var(--wiki-image-preview-zoom));
+}
 /* Mermaid の図のコード（Accordion）と、描けなかったときの警告（MessageBar） */
 #_body .wiki-fig-source { margin-block-end: var(--spacingVerticalL); }
 #_body .wiki-fig-error { margin-block: var(--spacingVerticalS); }
