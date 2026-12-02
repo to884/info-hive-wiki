@@ -1,6 +1,6 @@
 /* wiki の閲覧（browse）の画面。classic なスクリプトだけを使い、fetch、ES モジュール、Web Worker を使わない。
    ページの HTML には本文、メタ欄、被リンク、関係表、診断、索引の一覧が描いてあるので、このスクリプトは
-   ナビゲーションの木、検索、索引の一覧の絞り込み、配色の切り替え、記事の画像の拡大表示を組み立て、データの世代を確かめる。
+   ナビゲーションの木と幅の調整、検索、索引の一覧の絞り込み、配色の切り替え、記事の画像の拡大表示を組み立て、データの世代を確かめる。
    要素の style には触らない。記事の図のボタンと拡大用の dialog が変更する要素と属性は ADR-0030 に記す。
    部品のマークアップは Fluent 2 の設計（docs/plans/wiki-browse-fluent2-2026-11-14.md）の
    4 節、ふるまいは探しやすさの設計（docs/plans/wiki-browse-findability-2026-11-13.md）の 3〜5 節による。 */
@@ -50,6 +50,97 @@
     if (text !== undefined && text !== null) { e.textContent = text; }
     return e;
   }
+
+  var narrow = window.matchMedia ? window.matchMedia("(max-width: 48rem)") : null;
+
+  /* --- 左ペインの幅 --- */
+  function initPaneResize() {
+    var nav = document.getElementById("_nav");
+    var pane = window.__browsePane;
+    if (!nav || !pane) { return; }
+    var body = document.body;
+    var styles = getComputedStyle(body);
+    var defaultWidth = parseFloat(styles.getPropertyValue("--f2-nav-width"));
+    var minWidth = parseFloat(styles.getPropertyValue("--browse-nav-min-width"));
+    if (!(defaultWidth > 0 && minWidth > 0)) { return; }
+
+    var splitter = el("div");
+    splitter.id = "_pane_splitter";
+    splitter.tabIndex = 0;
+    splitter.setAttribute("role", "separator");
+    splitter.setAttribute("aria-orientation", "vertical");
+    splitter.setAttribute("aria-label", "wiki のナビゲーションの幅");
+    splitter.setAttribute("aria-controls", nav.id);
+
+    var preferredWidth = pane.read() || defaultWidth;
+    var maxWidth, width, drag;
+    splitter.setAttribute("aria-valuemin", minWidth);
+
+    function syncValue() {
+      width = Math.max(minWidth, Math.min(preferredWidth, maxWidth));
+      splitter.setAttribute("aria-valuenow", width);
+    }
+    function syncLimits() {
+      var limit = Math.max(minWidth, Math.floor(body.clientWidth / 2));
+      if (limit === maxWidth) { return; }
+      maxWidth = limit;
+      splitter.setAttribute("aria-valuemax", maxWidth);
+      syncValue();
+    }
+    function resizeTo(value) {
+      var next = Math.max(minWidth, Math.min(Math.round(value), maxWidth));
+      if (next === width) { return; }
+      preferredWidth = next;
+      pane.apply(next);
+      syncValue();
+    }
+
+    splitter.addEventListener("pointerdown", function (ev) {
+      if (drag || !ev.isPrimary || ev.button !== 0) { return; }
+      splitter.setPointerCapture(ev.pointerId);
+      drag = { id: ev.pointerId, x: ev.clientX, width: width, preferred: preferredWidth };
+      body.classList.add("is-pane-resizing");
+      ev.preventDefault();
+      splitter.focus({ preventScroll: true });
+    });
+    splitter.addEventListener("pointermove", function (ev) {
+      if (drag && ev.pointerId === drag.id) { resizeTo(drag.width + ev.clientX - drag.x); }
+    });
+    splitter.addEventListener("lostpointercapture", function (ev) {
+      if (!drag || ev.pointerId !== drag.id) { return; }
+      if (preferredWidth !== drag.preferred) { pane.save(preferredWidth); }
+      drag = null;
+      body.classList.remove("is-pane-resizing");
+    });
+    splitter.addEventListener("keydown", function (ev) {
+      if (drag || ev.altKey || ev.ctrlKey || ev.metaKey) { return; }
+      var positions = { ArrowLeft: width - 16, ArrowRight: width + 16, Home: minWidth, End: maxWidth };
+      if (!has(positions, ev.key)) { return; }
+      ev.preventDefault();
+      resizeTo(positions[ev.key]);
+      pane.save(preferredWidth);
+    });
+    if (narrow) {
+      narrow.addEventListener("change", function () {
+        if (narrow.matches && drag && splitter.hasPointerCapture(drag.id)) {
+          splitter.releasePointerCapture(drag.id);
+        }
+      });
+    }
+    window.addEventListener("pageshow", function (ev) {
+      if (ev.persisted) {
+        var saved = pane.read();
+        if (saved === null) { return; }
+        preferredWidth = saved;
+        pane.apply(saved);
+        syncValue();
+      }
+    });
+    syncLimits();
+    nav.after(splitter);
+    new ResizeObserver(syncLimits).observe(body);
+  }
+  initPaneResize();
 
   function icon(name, size) {
     var svg = document.createElementNS(SVG_NS, "svg");
@@ -621,7 +712,6 @@
   }
 
   // 広い幅では「メニュー」を開いておき、summary は CSS で隠す（3.3）
-  var narrow = window.matchMedia ? window.matchMedia("(max-width: 48rem)") : null;
   function syncDrawer() { if (!narrow || !narrow.matches) { drawer.open = true; } }
   syncDrawer();
   if (narrow && narrow.addEventListener) { narrow.addEventListener("change", syncDrawer); }
