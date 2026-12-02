@@ -14,6 +14,7 @@
 
 `rag` の MCP ツールが使える場合、PDF は原本の場所に置いたまま登録する。先に `python "<skill-root>/scripts/wiki_raw_ingest.py" pdf --wiki "<WIKI_ROOT>" --raw-root "<RAW_ROOT>" --source "<指定された PDF>"` を実行する。失敗したら理由を伝えて止まる。成功したら `register_pdf(wiki_root, source, source_page, title)` を呼ぶ。
 `wiki_root` は特定した wiki の絶対パス、`source` は検査の JSON が返した `source`、`source_page` は `sources/<スラッグ>.md` である。
+PDF ごとの OCR 方針を明示された場合は、`register_pdf` の引数一覧に `ocr_mode` があることを確かめ、`auto`、`always`、`off`、`inherit` の指定を渡す。PDF のパスと OCR の指定は別々に渡す。`always` は全ページを OCR の対象にし、`inherit` は全体設定に戻す。指定がなければ引数を省く。指定を受け付けるツールが使えない場合はその旨を伝えて止まる。既存の要約ページの `raw` が対象の PDF を指す場合は、その `source_page` を使う。
 検査が返したパスの綴りを使う。ユーザーが指定していない PDF は登録しない。
 rag は、登録のときに、拡張子が `.pdf` の通常のファイルだけを受け付け、UNC パスと rag の派生データの中の PDF を拒む。
 PDF のヘッダー（`%PDF-`）は、登録のあとの処理で確かめ、ヘッダーがなければジョブが `failed` になる。rag 0.5.1 以降は、`%PDF-` の前にあるバイトが 1024 バイト以下なら受け付ける（先頭に改行や空白があるだけの PDF も読む）。rag 0.5.0 以前は、先頭がちょうど `%PDF-` の PDF だけを受け付ける。
@@ -21,13 +22,13 @@ PDF のヘッダー（`%PDF-`）は、登録のあとの処理で確かめ、ヘ
 この呼び出しを、コマンドと自然言語による取り込みの両方で実行する。PDF を読むだけの依頼では呼ばない。
 原本を `raw/` へコピーせず、別プラグインの内部スクリプトも直接呼ばない。
 
-返された `job_id` を保持し、`job_status(wiki_root, job_id)` で進捗を確かめる。
+OCR 方針を指定した場合は、応答の `ocr_mode` が指定と一致することを確かめる。一致しなければ、その rag では指定が受け付けられなかったと伝えて止まる。返された `job_id` を保持し、`job_status(wiki_root, job_id)` で進捗を確かめる。
 短時間待つ場合は `wait_seconds=30` を使い、細かい連続呼び出しを避ける。
 `queued`、`running`、`paused` の間は受付・処理中であり、索引化完了でも wiki の取り込み完了でもない。
 会話を終える場合はジョブ ID を報告して手順を止める。次回 rag の MCP 接続時に、未完了ジョブが保存済みのページと埋め込みバッチから自動再開する。
-`failed` の理由を直した後は `retry_job` を使う。ただし、rag のジョブは登録したときの設定（`ocr_mode`、`ocr_dpi` など）のまま動き、`retry_job` も同じ設定で動かす。失敗の理由が設定のとき（`ocr_mode` が `off` で OCR が要るページがあった、など）は、`configure` で設定を変えたあとで、`register_pdf` で新しく登録する。`cancelled` は明示的な依頼なしに再試行しない。`failed` のときも、`result.page_report` があれば、失敗するまでに判定したページの番号を伝える（`lists.pending` は、判定まで済んで本文が決まらなかったページ）。
+`failed` の理由を直した後は `retry_job` を使う。再試行では登録時の全体設定と、ジョブに明示した PDF の OCR 指定を使う。OCR 方針が原因のとき（`off` で OCR が必要なページがあった、など）は、対象の PDF を別の `ocr_mode` で新しく登録する。`cancelled` は明示的な依頼なしに再試行しない。`failed` のときも、`result.page_report` があれば、失敗するまでに判定したページの番号を伝える（`lists.pending` は、判定まで済んで本文が決まらなかったページ）。
 
-`completed` になったら、手順 2 の「PDF を読む」に従い、`result.page_report` の有無に応じたページの確認と本文の読み込みを済ませてから、手順 3 以降へ進む。
+`completed` になったら、OCR 方針の変更だけを依頼された場合は、索引化の結果と確認待ちのページ（`result.page_report.lists["review:pending"]`）を伝えて終了する。それ以外は手順 2 の「PDF を読む」に従い、`result.page_report` の有無に応じたページの確認と本文の読み込みを済ませてから、手順 3 以降へ進む。
 ソースの要約ページには `raw: "<result.raw>"`、`raw_sha256: "<result.sha256>"`、`rag_job_id: "<job_id>"` を書く。
 `result.raw` は `/` 区切りの絶対パス（Windows では `C:/Books/本.pdf`）で、`result.sha256` は PDF の内容の SHA-256 である。
 値の中の `\` は `\\`、`"` は `\"` と書く（`page-conventions.md` の frontmatter の決まり）。
@@ -314,7 +315,7 @@ Read は、図と版面を見るとき、確かめるべきページと、判定
 
 1. 判定が `text` 以外のページ（`lists.kind:vertical`、`kind:garbled`、`kind:scan`、`kind:blank`）と、確かめるべきページ（`lists.needs_check`）の番号と数を伝える。一覧の形は `wiki_pdf.py --json` と同じで、範囲の数が 200 を超えると `next` に位置が入るので、`job_status` の `page_report_from` にその位置を渡して続きを取る。
 2. OCR したページ（`lists.ocr`）と、OCR の結果が空のページ（`lists.ocr_empty`）を伝える。OCR の結果が空のページは、読めなかったページとして扱う。
-3. 今の OCR の設定は、`status` の `settings`（`ocr_mode`、`ocr_dpi`）で分かる。`page_report.ocr.mode` は、そのジョブを処理したときの設定である。
+3. `status.settings` は全体の OCR 設定を示す。その PDF に実際に適用した設定は、`page_report.ocr.mode` と `page_report.ocr.dpi` で確かめる。
 4. 確かめるべきページ（判定は `text`）と `blank` のページは、`ocr_mode` が `auto` なら OCR されていない。Read でページの画像を見る。
 5. 確認が要るページがあれば、要約のページを書く前に、下の「OCR の印の付いたページを確かめる」のとおりにユーザーに確かめてもらう。確認が要るのは、印の付いた行がありまだ決めていないページ（`lists.review:pending`）と、前に決めたあとで OCR をやり直して本文が変わったページ（`lists.review:stale`。新しい本文に印がなくても、前の結果は当てていない）である。印が不明のページ（`lists.ocr_unknown_flags`。rag 0.5 以前の OCR の結果を移したページなど）は、数と番号を伝える。不明のページは、印がないとは扱わない。
 
