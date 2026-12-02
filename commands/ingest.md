@@ -1,12 +1,14 @@
 ---
 description: ソース（論文、記事、文字起こし、PDF、メモ）を LLM Wiki に取り込む。
-argument-hint: "<ソースのパス、URL、session、または説明>"
+argument-hint: "<ソースのパス、URL、session、または説明> [ocr_mode=always]"
 argument-description: "取り込むソース。ファイルのパス、URL、またはソースの説明（論文、記事、文字起こし、PDF、メモなど）を書く。Claude Code と Codex の会話は session（実行中の会話）、session:<ID> で渡す。Claude Code のファイルは session:<パス>、<パス>.jsonl、Codex の明示的な指定は codex:<ID> でも渡せる。YouTube の動画は、その URL を渡すと字幕を取り込む。"
 ---
 
 `info-hive` スキルの取り込みワークフローに従い、ソースを wiki に取り込む。
 
 ソース: $ARGUMENTS
+
+PDF の絶対パスの後ろに `ocr_mode=<値>` が指定されている場合は、下の「PDF の登録」の手順を使う。
 
 スキルに書かれている取り込みの手順をすべて実行する。
 
@@ -77,10 +79,13 @@ Claude Code の JSONL、または Codex の履歴の読み取り API から、�
 
 ## PDF の登録（rag が有効な場合）
 
+絶対パスの後ろに `ocr_mode=auto`、`ocr_mode=always`、`ocr_mode=off`、`ocr_mode=inherit` のいずれかを指定できる。たとえば `/wiki:ingest "C:/Books/資料.pdf" ocr_mode=always` は、その PDF の全ページを OCR の対象にする。OCR の指定はオプションとして読み、PDF のパスから分ける。明示された場合は `register_pdf` の引数一覧に `ocr_mode` があることを確かめ、対応していなければその旨を伝えて止まる。
+
 1. `python "${CLAUDE_PLUGIN_ROOT}/skills/info-hive/scripts/wiki_raw_ingest.py" pdf --wiki "<WIKI_ROOT>" --raw-root "<RAW_ROOT>" --source "<ユーザーが指定した PDF>"` を実行する。失敗したら理由を伝えて止まる。成功したら要約ページのスラッグを決め、`rag` MCP サーバーの `register_pdf` に `wiki_root=<WIKI_ROOT の絶対パス>`、`source=<検査の JSON が返した source>`、`source_page="sources/<スラッグ>.md"`、`title=<題名>` を渡す。`source` はスクリプトが返したパスの綴りを使う。ユーザーが指定していない PDF は登録しない。ツール名は接続に表示されたものを使う。別プラグインの内部パスを組み立ててスクリプトを実行しない。PDF を閲覧するだけの場合は登録しない。
-2. 応答の `job_id` を記録する。`queued`、`running`、`paused` は受付・処理中であり、索引化や wiki の取り込み完了と報告しない。原本を `<RAW_ROOT>` へコピーしない。登録を拒まれたら、理由（絶対パスでない、PDF でない、UNC パス、rag の派生データの中にある、など）をそのまま伝える。
+   PDF の OCR 方針を明示された場合は、`ocr_mode` に指定された値も渡す。同じ PDF の要約ページがあれば、その `source_page` を使う。
+2. OCR 方針を指定した場合は、応答の `ocr_mode` が指定と一致することを確認する。一致しなければ、その rag では指定が受け付けられなかったと伝えて止まる。応答の `job_id` を記録する。`queued`、`running`、`paused` は受付・処理中であり、索引化や wiki の取り込み完了と報告しない。原本を `<RAW_ROOT>` へコピーしない。登録を拒まれたら理由をそのまま伝える。
 3. `job_status(wiki_root, job_id)` で進捗を確認する。短時間待つ場合は `wait_seconds=30` を使い、細かい連続呼び出しを避ける。処理中に会話を終える場合はジョブ ID と再開待ちの状態を報告し、ここで手順を止める。次回 rag の MCP 接続時に未完了ジョブは自動再開する。キャンセル済みのジョブは自動再開しない。
-4. `completed` になったら、`skills/info-hive/references/ingest-workflow.md` の手順 2「PDF を読む」に従う。`result.page_report` の有無に応じたページの確認と本文の読み込みを済ませてから、通常の手順 4〜8 に進む。要約ページの `raw` には `result.raw`（`/` 区切りの絶対パス）を、`raw_sha256` には `result.sha256` を、`rag_job_id` にはジョブ ID を書く。値は二重引用符で囲み、`\` は `\\`、`"` は `\"` と書く。内容を読む前に要約を作らない。
+4. `completed` になったら、OCR 方針の変更だけを依頼された場合は、索引化の結果と確認待ちのページ（`result.page_report.lists["review:pending"]`）を伝えて終了する。それ以外は `skills/info-hive/references/ingest-workflow.md` の手順 2「PDF を読む」に従う。`result.page_report` の有無に応じたページの確認と本文の読み込みを済ませてから、通常の手順 4〜8 に進む。要約ページの `raw` には `result.raw`（`/` 区切りの絶対パス）を、`raw_sha256` には `result.sha256` を、`rag_job_id` にはジョブ ID を書く。値は二重引用符で囲み、`\` は `\\`、`"` は `\"` と書く。内容を読む前に要約を作らない。
 5. `failed` のときは、`skills/info-hive/references/ingest-workflow.md` の「PDF と rag の連携」に従い、失敗の理由と、`result.page_report` があれば判定済みのページを伝える。原因に応じて再試行するか、設定を変更して登録し直す。`cancelled` の再試行は明示的に依頼された場合だけ行う。
 
 rag が使えないときも wiki の通常の取り込みは使える。RAG 連携を求められている場合は、rag の有効化を案内し、索引化済みとは報告しない。
