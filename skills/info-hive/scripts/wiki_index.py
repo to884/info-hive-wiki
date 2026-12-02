@@ -1081,7 +1081,7 @@ class WikiIndex:
                 "index": {"sections": stats["rows"], "embedded": stats["embedded"],
                           "state": "ready" if stats["rows"] == stats["embedded"] else "embedding"}}
 
-    def get_page(self, page: str) -> dict | None:
+    def get_page(self, page: str, *, include_fingerprint: bool = False) -> dict | None:
         """スラッグか wiki の中の相対パスでページを返す。収集したページ（raw や graph などを除く）だけを返す。"""
         wanted = wiki_search.clean_link_target(page.strip().removeprefix("[[").removesuffix("]]"))
         match = next((p for p in self.pages if p["rel_path"][:-3] == wanted or p["rel_path"] == page), None)
@@ -1113,12 +1113,15 @@ class WikiIndex:
             raise Unverifiable(match["rel_path"])
         if found.state != "ok":
             return None
-        text = found.path.read_text(encoding="utf-8-sig")
-        meta, body = wiki_search.parse_frontmatter(text)
-        return {"slug": match["slug"], "rel_path": match["rel_path"], "meta": meta, "body": body,
-                "links": match["links"], "link_warnings": list(self.link_warnings),
-                "sections": [{"section_index": s["section_index"], "heading_path": s["heading_path"],
-                              "level": s["level"]} for s in match["sections"]]}
+        raw = found.path.read_bytes()
+        meta, body = wiki_search.parse_frontmatter(wiki_pages.page_text(raw))
+        result = {"slug": match["slug"], "rel_path": match["rel_path"], "meta": meta, "body": body,
+                  "links": match["links"], "link_warnings": list(self.link_warnings),
+                  "sections": [{"section_index": s["section_index"], "heading_path": s["heading_path"],
+                                "level": s["level"]} for s in match["sections"]]}
+        if include_fingerprint:
+            result["file_sha256"] = hashlib.sha256(raw).hexdigest()
+        return result
 
     def close(self):
         self.collection.close()

@@ -200,7 +200,7 @@ def query(wiki, question, effort, executable, timeout):
                     return "", Verdict(reason="照合中に get_page が登録されたため回答を保留しました。")
                 verdict = verify(wiki, session.calls.values(), answer, tools)
                 if verdict.passed:
-                    return answer, verdict
+                    return verdict.freshness + answer, verdict
                 if attempt or not verdict.missing:
                     return "", verdict
                 missing = json.dumps(verdict.missing, ensure_ascii=False)

@@ -444,17 +444,19 @@ def build_app(state: State, token: str, port: int):
             root = wiki_root(wiki)
             release = resolve_publication(root, release_id)
             if release:
-                found = plain(publication_page(release, page))
+                found = plain(publication_page(release, page, include_fingerprint=True))
                 found["query_receipt"] = page_receipt(
-                    root, found["rel_path"], release.release_id, found["body"], found["meta"])
+                    root, found["rel_path"], release.release_id, found["body"], found["meta"],
+                    file_sha256=found.pop("file_sha256"))
                 return found
             index = state.wiki(wiki)
             index.refresh()
-            found = index.get_page(page)
+            found = index.get_page(page, include_fingerprint=True)
             if found is None:
                 # 読まなかった場所や調べられなかった場所は、with_notices が誤りの文に添える
                 raise FileNotFoundError(f"ページが見つからない: {page}")
-            found["query_receipt"] = page_receipt(root, found["rel_path"], None, found["body"], found["meta"])
+            found["query_receipt"] = page_receipt(
+                root, found["rel_path"], None, found["body"], found["meta"], file_sha256=found.pop("file_sha256"))
             return found
         return await offload(run, wiki_index_fallback=True)
 

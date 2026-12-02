@@ -63,7 +63,7 @@ wiki のプラグインは、検索のためのローカルの MCP サーバー�
 
 結果の `index` は、索引のセクションの数と埋め込み済みの数を示す。初回や大きな変更の直後は、埋め込みを裏で進めながら答えるので、`state` が `embedding` になり、`warning` に理由が入る。そのあいだも語彙検索は wiki 全体を対象にする。
 
-`get_page` は、返した本文の `query_receipt`（wiki のパス、記事の相対パス、版 ID、本文と frontmatter の SHA-256）も返す。`/wiki:query` の回答案を照合するために使う。
+`get_page` は、返した本文の `query_receipt`（wiki のパス、記事の相対パス、版 ID、本文・解析した frontmatter・記事ファイル全体の SHA-256）も返す。`/wiki:query` の回答案を照合するために使う。記事ファイル全体の指紋で、本文に現れない `graph.node_type` の変更も検出する。
 
 ### lint
 

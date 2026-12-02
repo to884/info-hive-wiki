@@ -362,7 +362,7 @@ def search_publication(publication, query, top, type_, tags, since, per_page):
             "granularity": "section", "mode": "lexical", "results": results, "warning": None}
 
 
-def publication_page(publication, page):
+def publication_page(publication, page, *, include_fingerprint=False):
     import wiki_search as search
 
     wanted = search.clean_link_target(page.strip().removeprefix("[[").removesuffix("]]"))
@@ -376,7 +376,10 @@ def publication_page(publication, page):
         raise FileNotFoundError(f"公開版にページが見つからない: {page}")
     found = matches[0]
     resolve_publication(publication.wiki, publication.release_id)
-    return {**{key: found[key] for key in ("slug", "rel_path", "meta", "body", "links")},
+    keys = ("slug", "rel_path", "meta", "body", "links")
+    if include_fingerprint:
+        keys += ("file_sha256",)
+    return {**{key: found[key] for key in keys},
             "release_id": publication.release_id, "sections": [
                 {key: section[key] for key in ("section_index", "heading_path", "level")}
                 for section in found["sections"]

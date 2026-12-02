@@ -336,6 +336,7 @@ def _collect_pages(wiki_root: Path, cached_files: dict) -> tuple[list[dict], dic
         pages.append({
             "path": str(md_path),
             "rel_path": rel_path,
+            "file_sha256": digest,
             "slug": slug_from_path(md_path, wiki_root),
             "meta": meta,
             "body": body,
