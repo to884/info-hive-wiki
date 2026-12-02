@@ -37,6 +37,12 @@
 - wiki ごとのベクトルは `<wiki-root>/.wiki-cache/embeddings.sqlite` にある派生データで、削除しても問題ない。
 - `python "<skill-root>/scripts/wiki_search.py" "<query>" --no-embed` を直接実行すれば、あとで依存パッケージを使わない BM25 の検索ができる。日本語のクエリも、分かち書きせずにそのまま渡せる。ただし、これは初期化やアップグレードでの必須のセットアップの代わりにはならない。
 
+## スキル単体で初期化する
+
+質問の回答を得たら、選んだ基準ディレクトリに `python "<skill-root>/scripts/init_wiki.py" "<base-dir>" --check-target` を実行する。プロジェクトの既定はプロジェクトルート、ユーザースコープの既定は `~/info-hive` である。必要に応じて `--wiki-dir`、`--raw-dir` を指定する。既存ファイルがあれば、その場所を使うか別名にするか利用者と確認する。
+
+保存先を確認したら `--check-target` を外して実行する。スクリプトが規約、索引、ログとローカルの実行環境を作る。`status: ready` を確かめ、生成された `SCHEMA.md` を利用者と確認する。エージェントの指示に追加する場合は [連携手順](agent-memory-integration.md) に従い、承認を得る。
+
 ## 秘密情報を含まない状態を記録する
 
 `SCHEMA.md` の `## Retrieval` 節には、セマンティック検索について次の行を書く。行頭の `- Semantic backend: local FastEmbed + sqlite-vec` は、アップグレードのときにスクリプトがこの設定の有無を見分ける目印なので、英語のまま残す。続きは日本語で書く。`INFO_HIVE_EMBED_MODEL` で `intfloat/multilingual-e5-large` に切り替えている場合は、括弧の中を `intfloat/multilingual-e5-large`、1024 次元にする。

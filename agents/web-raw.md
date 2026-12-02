@@ -18,7 +18,7 @@ color: cyan
 ## 手順
 
 1. `<WIKI_ROOT>/SCHEMA.md` を読む。raw と取り込みに関わる規則があれば従う。依頼の `conditions` と `language` は、それより優先する。
-2. `${CLAUDE_PLUGIN_ROOT}/skills/info-hive/references/web-raw.md` を読み、その「W1〜W8」に従う。文書の中の `<skill-root>` は `${CLAUDE_PLUGIN_ROOT}/skills/info-hive` である。分担、検査、訳、補足の細かい決まりは、`${CLAUDE_PLUGIN_ROOT}/skills/info-hive/references/ingest-workflow.md` の「Web ページ」の節にある。
+2. `${CLAUDE_PLUGIN_ROOT}/skills/info-hive/references/web-raw.md` を読み、その「W1〜W8」に従う。文書の中の `<skill-root>` は `${CLAUDE_PLUGIN_ROOT}/skills/info-hive` である。分担、検査、訳、補足の細かい決まりは、`${CLAUDE_PLUGIN_ROOT}/skills/info-hive/references/ingest-web.md` の「Web raw の分担、翻訳、補足」にある。
 3. 終わったら、`web-raw.md` の「報告の形」のとおりに報告を書く。
 
 ## 守ること
