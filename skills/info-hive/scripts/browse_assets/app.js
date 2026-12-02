@@ -31,7 +31,15 @@
   var ICONS = {
     chevron: "M15.85 7.65c.2.2.2.5 0 .7l-5.46 5.49a.55.55 0 0 1-.78 0L4.15 8.35a.5.5 0 1 1 .7-.7L10 12.8l5.15-5.16c.2-.2.5-.2.7 0",
     search: "M13.73 14.44a6.5 6.5 0 1 1 .7-.7l3.42 3.4a.5.5 0 0 1-.63.77l-.07-.06zm-.71-.71A5.5 5.5 0 0 0 15 9.5a5.5 5.5 0 1 0-1.98 4.23",
+    // 画像の操作には Fluent System Icons（@fluentui/svg-icons 1.1.345、20 Regular）を使う。
     dismiss: "m4.09 4.22.06-.07a.5.5 0 0 1 .63-.06l.07.06L10 9.29l5.15-5.14a.5.5 0 0 1 .63-.06l.07.06c.18.17.2.44.06.63l-.06.07L10.71 10l5.14 5.15c.18.17.2.44.06.63l-.06.07a.5.5 0 0 1-.63.06l-.07-.06L10 10.71l-5.15 5.14a.5.5 0 0 1-.63.06l-.07-.06a.5.5 0 0 1-.06-.63l.06-.07L9.29 10 4.15 4.85a.5.5 0 0 1-.06-.63l.06-.07z",
+    zoomIn: "M8.5 5.5c.28 0 .5.22.5.5v2h2a.5.5 0 0 1 0 1H9v2a.5.5 0 0 1-1 0V9H6a.5.5 0 0 1 0-1h2V6c0-.28.22-.5.5-.5m0-3.5a6.5 6.5 0 0 1 4.94 10.73l3.41 3.42a.5.5 0 0 1-.63.76l-.07-.06-3.42-3.41A6.5 6.5 0 1 1 8.5 2m0 1a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11",
+    zoomOut: "M11 8a.5.5 0 0 1 0 1H6a.5.5 0 0 1 0-1zM8.5 2a6.5 6.5 0 0 1 4.94 10.73l3.41 3.42a.5.5 0 0 1-.63.76l-.07-.06-3.42-3.41A6.5 6.5 0 1 1 8.5 2m0 1a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11",
+    arrowMinimize: "M8.5 11c.28 0 .5.22.5.5v5a.5.5 0 0 1-1 0v-3.8l-5.15 5.15a.5.5 0 0 1-.7-.7L7.29 12H3.5a.5.5 0 0 1 0-1zm8.65-8.85a.5.5 0 1 1 .7.7L12.71 8h3.79a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5v-5a.5.5 0 0 1 1 0v3.8z",
+    arrowLeft: "M9.16 16.87a.5.5 0 1 0 .67-.74L3.67 10.5H17.5a.5.5 0 0 0 0-1H3.67l6.16-5.63a.5.5 0 0 0-.67-.74L2.24 9.44a.75.75 0 0 0 0 1.11z",
+    arrowRight: "M10.84 3.13a.5.5 0 0 0-.68.74l6.17 5.63H2.5a.5.5 0 0 0 0 1h13.83l-6.17 5.63a.5.5 0 0 0 .68.74l6.91-6.32a.75.75 0 0 0 0-1.1z",
+    arrowUp: "M3.13 9.16a.5.5 0 1 0 .74.68L9.5 3.67V17.5a.5.5 0 1 0 1 0V3.67l5.63 6.17a.5.5 0 0 0 .74-.68l-6.32-6.92a.75.75 0 0 0-1.1 0z",
+    arrowDown: "M16.87 10.84a.5.5 0 1 0-.74-.68l-5.63 6.17V2.5a.5.5 0 0 0-1 0v13.83l-5.63-6.17a.5.5 0 0 0-.74.68l6.31 6.91a.75.75 0 0 0 1.11 0z",
     warning: "M7.37 3.56a3 3 0 0 1 5.26 0l5.5 10A3 3 0 0 1 15.5 18h-11a3 3 0 0 1-2.63-4.44zM10 12.75a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5m0-6.25a.5.5 0 0 0-.5.5v4a.5.5 0 0 0 1 0V7a.5.5 0 0 0-.5-.5",
     error: "M7.88 1.88a3 3 0 0 1 4.24 0l6 6a3 3 0 0 1 0 4.24l-6 6a3 3 0 0 1-4.24 0l-6-6a3 3 0 0 1 0-4.24zM13.1 6.9a.5.5 0 0 0-.7 0L10 9.3 7.6 6.9a.5.5 0 0 0-.7.7L9.3 10l-2.4 2.4a.5.5 0 0 0 .7.7l2.4-2.4 2.4 2.4a.5.5 0 0 0 .7-.7L10.7 10l2.4-2.4a.5.5 0 0 0 0-.7",
     // Tree の枝のシェブロン（ChevronRight12Regular）。viewBox は 12 × 12
@@ -164,13 +172,155 @@
     if (!body || !dialog.showModal) { return; }
 
     dialog.setAttribute("aria-label", "画像の拡大表示");
-    var close = el("button", "fui-Button wiki-image-preview-close", "閉じる");
-    close.type = "button";
-    close.autofocus = true;
+    var controls = el("div", "wiki-image-preview-controls");
+    controls.setAttribute("role", "group");
+    controls.setAttribute("aria-label", "画像の操作");
+    var viewport = el("div", "wiki-image-preview-viewport");
     var preview = el("img", "wiki-image-preview-img");
-    dialog.append(close, preview);
+    preview.draggable = false;
+    var scaleRule;
+    if (document.adoptedStyleSheets && window.CSSStyleSheet && CSSStyleSheet.prototype.replaceSync) {
+      // 寸法も viewBox もない SVG は、img の属性を変えるだけでは図の中身が拡大しない。
+      // 左ペインと同じ方法で、固定セレクターの CSS 変数に寸法と倍率を渡す。
+      var sheet = new CSSStyleSheet();
+      sheet.replaceSync(".wiki-image-preview-size {}");
+      document.adoptedStyleSheets = document.adoptedStyleSheets.concat(sheet);
+      scaleRule = sheet.cssRules[0].style;
+      var size = el("div", "wiki-image-preview-size");
+      size.appendChild(preview);
+      viewport.appendChild(size);
+    } else {
+      viewport.appendChild(preview);
+    }
+    dialog.append(controls, viewport);
 
-    close.addEventListener("click", function () { dialog.close(); });
+    var zoomStep = 1.25;
+    var maxZoom = 16;
+    var zoom, ratio, imageWidth, imageHeight, viewWidth, viewHeight, viewLeft, viewTop, drag;
+
+    function control(name, label, action) {
+      var button = el("button", "fui-Button");
+      button.type = "button";
+      button.setAttribute("data-appearance", "subtle");
+      button.setAttribute("data-icon-only", "");
+      button.setAttribute("aria-label", label);
+      button.title = label;
+      var glyph = icon(name);
+      glyph.classList.add("fui-Button__icon");
+      button.appendChild(glyph);
+      button.addEventListener("click", function () {
+        if (button.getAttribute("aria-disabled") !== "true") { action(); }
+      });
+      controls.appendChild(button);
+      return button;
+    }
+
+    var zoomIn = control("zoomIn", "拡大", function () { layout(zoom * zoomStep); });
+    var zoomOut = control("zoomOut", "縮小", function () { layout(zoom / zoomStep); });
+    var fit = control("arrowMinimize", "全体を表示", function () { layout(1); });
+    var left = control("arrowLeft", "表示範囲を左へ移動", function () { viewport.scrollLeft -= viewWidth / 3; });
+    var right = control("arrowRight", "表示範囲を右へ移動", function () { viewport.scrollLeft += viewWidth / 3; });
+    var up = control("arrowUp", "表示範囲を上へ移動", function () { viewport.scrollTop -= viewHeight / 3; });
+    var down = control("arrowDown", "表示範囲を下へ移動", function () { viewport.scrollTop += viewHeight / 3; });
+    var close = control("dismiss", "閉じる", function () { dialog.close(); });
+    close.autofocus = true;
+
+    function updateControls() {
+      if (viewport.clientWidth !== viewWidth || viewport.clientHeight !== viewHeight) { return; }
+      viewLeft = viewport.scrollLeft;
+      viewTop = viewport.scrollTop;
+      var maxX = viewport.scrollWidth - viewWidth;
+      var maxY = viewport.scrollHeight - viewHeight;
+      // aria-disabled で端に到達しても操作中のボタンにフォーカスを保つ。
+      zoomIn.setAttribute("aria-disabled", zoom === maxZoom);
+      zoomOut.setAttribute("aria-disabled", zoom === 1);
+      fit.setAttribute("aria-disabled", zoom === 1);
+      left.setAttribute("aria-disabled", viewLeft < 1);
+      right.setAttribute("aria-disabled", maxX - viewLeft < 1);
+      up.setAttribute("aria-disabled", viewTop < 1);
+      down.setAttribute("aria-disabled", maxY - viewTop < 1);
+      viewport.classList.toggle("is-pannable", maxX > 0 || maxY > 0);
+    }
+
+    function imagePosition(viewSize, imageSize, scroll, anchor) {
+      var margin = Math.max(0, (viewSize - imageSize) / 2);
+      return Math.max(0, Math.min(1, (viewSize * anchor + scroll - margin) / imageSize));
+    }
+
+    function layout(nextZoom, anchorX = 0.5, anchorY = 0.5) {
+      var width = viewport.clientWidth;
+      var height = viewport.clientHeight;
+      if (!dialog.open || !width || !height) { return; }
+      nextZoom = Math.max(1, Math.min(nextZoom, maxZoom));
+      if (nextZoom === zoom && width === viewWidth && height === viewHeight) { return; }
+      // 拡大前に基準点の下にあった画像上の位置を、新しい寸法でも同じ場所に置く。
+      // リサイズ時は新しい領域でスクロール位置が切り詰められる前の値を使う。
+      var scrollLeft = width === viewWidth ? viewport.scrollLeft : viewLeft;
+      var scrollTop = height === viewHeight ? viewport.scrollTop : viewTop;
+      var x = viewWidth ? imagePosition(viewWidth, imageWidth, scrollLeft, anchorX) : 0.5;
+      var y = viewHeight ? imagePosition(viewHeight, imageHeight, scrollTop, anchorY) : 0.5;
+      zoom = nextZoom;
+      viewWidth = width;
+      viewHeight = height;
+      var fittedWidth = Math.min(width, height * ratio);
+      var baseWidth = Math.max(1, Math.round(fittedWidth));
+      var baseHeight = Math.max(1, Math.round(fittedWidth / ratio));
+      imageWidth = baseWidth * zoom;
+      imageHeight = baseHeight * zoom;
+      if (scaleRule) {
+        preview.width = baseWidth;
+        preview.height = baseHeight;
+        scaleRule.setProperty("--wiki-image-preview-width", baseWidth + "px");
+        scaleRule.setProperty("--wiki-image-preview-height", baseHeight + "px");
+        scaleRule.setProperty("--wiki-image-preview-zoom", String(zoom));
+      } else {
+        preview.width = imageWidth = Math.round(imageWidth);
+        preview.height = imageHeight = Math.round(imageHeight);
+      }
+      viewport.scrollLeft = imageWidth * x - width * anchorX;
+      viewport.scrollTop = imageHeight * y - height * anchorY;
+      updateControls();
+    }
+
+    viewport.addEventListener("wheel", function (ev) {
+      // Ctrl を伴うホイールはブラウザーの拡大操作に渡す。
+      if (ev.ctrlKey || !ev.deltaY) { return; }
+      ev.preventDefault();
+      var bounds = viewport.getBoundingClientRect();
+      var unit = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? viewHeight : 1;
+      var steps = Math.max(-4, Math.min(4, ev.deltaY * unit / 100));
+      layout(zoom * Math.pow(zoomStep, -steps), (ev.clientX - bounds.left) / bounds.width,
+             (ev.clientY - bounds.top) / bounds.height);
+    }, { passive: false });
+    viewport.addEventListener("scroll", function () {
+      if (dialog.open) { updateControls(); }
+    });
+    viewport.addEventListener("pointerdown", function (ev) {
+      if (drag || !ev.isPrimary || ev.button !== 0 || !viewport.classList.contains("is-pannable")) { return; }
+      viewport.setPointerCapture(ev.pointerId);
+      drag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+      viewport.classList.add("is-panning");
+      ev.preventDefault();
+    });
+    viewport.addEventListener("pointermove", function (ev) {
+      if (!drag || ev.pointerId !== drag.id) { return; }
+      viewport.scrollLeft += drag.x - ev.clientX;
+      viewport.scrollTop += drag.y - ev.clientY;
+      drag.x = ev.clientX;
+      drag.y = ev.clientY;
+    });
+    function stopDrag() {
+      if (drag && viewport.hasPointerCapture(drag.id)) { viewport.releasePointerCapture(drag.id); }
+      drag = null;
+      viewport.classList.remove("is-panning");
+    }
+    viewport.addEventListener("lostpointercapture", function (ev) {
+      if (drag && ev.pointerId === drag.id) { stopDrag(); }
+    });
+    new ResizeObserver(function () {
+      if (dialog.open && (viewport.clientWidth !== viewWidth || viewport.clientHeight !== viewHeight)) { layout(zoom); }
+    }).observe(viewport);
+
     function onBackdrop(ev) {
       if (ev.target !== dialog) { return false; }
       var bounds = dialog.getBoundingClientRect();
@@ -184,7 +334,10 @@
       backdropPressed = false;
     });
     dialog.addEventListener("close", function () {
-      if (!dialog.open) { preview.removeAttribute("src"); }
+      if (!dialog.open) {
+        stopDrag();
+        preview.removeAttribute("src");
+      }
     });
 
     var selector = ".wiki-fig > img";
@@ -211,7 +364,12 @@
         // ポインター操作でボタンにフォーカスしないブラウザーでも、閉じたときの復帰先を決める。
         trigger.focus({ preventScroll: true });
         backdropPressed = false;
+        stopDrag();
+        ratio = img.naturalWidth / img.naturalHeight;
+        zoom = 1;
+        viewWidth = viewHeight = 0;
         dialog.showModal();
+        layout(zoom);
       });
     }
 

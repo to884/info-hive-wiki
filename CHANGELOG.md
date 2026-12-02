@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-02
+
+### 追加
+
+- browse の画像ビューアーで、ホイールによる拡大・縮小とドラッグによる移動ができる。右上の Fluent アイコンからも、拡大・縮小、全体表示、上下左右への移動を操作できる。
+
 ## [0.58.0] - 2026-12-02
 
 ### 追加
@@ -1346,7 +1352,8 @@ Web ページの取得（`wiki_fetch.py`）が、Medium の記事の図とコー
 [0.2.0]: https://github.com/to884/info-hive-wiki/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/to884/info-hive-wiki/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/to884/info-hive-wiki/releases/tag/v0.1.0
-[Unreleased]: https://github.com/to884/info-hive-wiki/compare/v0.58.0...HEAD
+[Unreleased]: https://github.com/to884/info-hive-wiki/compare/v0.59.0...HEAD
+[0.59.0]: https://github.com/to884/info-hive-wiki/compare/v0.58.0...v0.59.0
 [0.58.0]: https://github.com/to884/info-hive-wiki/compare/v0.57.3...v0.58.0
 [0.57.3]: https://github.com/to884/info-hive-wiki/compare/v0.57.2...v0.57.3
 [0.57.2]: https://github.com/to884/info-hive-wiki/compare/v0.57.1...v0.57.2
