@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+## [0.60.1] - 2026-12-03
+
+### 修正
+
+- X のポスト URL を判定するモジュールを MCP サーバーの版判定に加え、変更時に古いサーバーを再起動するようにした。
+
 ## [0.60.0] - 2026-12-03
 
 ### 追加
@@ -1358,7 +1364,8 @@ Web ページの取得（`wiki_fetch.py`）が、Medium の記事の図とコー
 [0.2.0]: https://github.com/to884/info-hive-wiki/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/to884/info-hive-wiki/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/to884/info-hive-wiki/releases/tag/v0.1.0
-[Unreleased]: https://github.com/to884/info-hive-wiki/compare/v0.60.0...HEAD
+[Unreleased]: https://github.com/to884/info-hive-wiki/compare/v0.60.1...HEAD
+[0.60.1]: https://github.com/to884/info-hive-wiki/compare/v0.60.0...v0.60.1
 [0.60.0]: https://github.com/to884/info-hive-wiki/compare/v0.59.0...v0.60.0
 [0.59.0]: https://github.com/to884/info-hive-wiki/compare/v0.58.0...v0.59.0
 [0.58.0]: https://github.com/to884/info-hive-wiki/compare/v0.57.3...v0.58.0
