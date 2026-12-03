@@ -52,7 +52,8 @@ frontmatter を日本語で書くときは、次の4点を守る。どれも lin
 
 種類ごとのフィールドは次のとおりである。
 - ソースのページには、`authors`、`url`、`raw`（raw ファイルへのパス）、`ingested`（`YYYY-MM-DD`）を加える。
-- YouTube の動画のソースのページには、さらに `video_id`、`caption_kind`（raw の値を写す。`"uploaded"` か `"asr"`）、`confidence`（`"high"`、`"medium"`、`"low"`。親の要約ページだけに書き、分割したページには書かない）、`fetched_at`（時差つきの ISO 8601 の文字列）を加える。`confidence` は、字幕の訂正と留保の定義から計算する値で、決め方は `ingest-youtube.md` の「confidence の決め方」にある（info-hive-dev の ADR-0027）。ほかの経路のソースには `confidence` を書かない。書かれていないことは「判定していない」を表す。
+- YouTube の動画のソースのページには、さらに `video_id`、`caption_kind`（raw の値を写す。`"uploaded"` か `"asr"`）、`confidence`（`"high"`、`"medium"`、`"low"`。親の要約ページだけに書き、分割したページには書かない）、`fetched_at`（時差つきの ISO 8601 の文字列）を加える。`confidence` は、字幕の訂正と留保の定義から計算する値で、決め方は `ingest-youtube.md` の「confidence の決め方」にある（info-hive-dev の ADR-0027）。YouTube のソースでこの欄がない場合は未判定を表す。
+- OCR で取り込んだ PDF の親の要約ページには、値が得られた場合に `confidence` を小数 2 桁の数値で記録する（例 `confidence: 0.83`）。値は要約に使った抽出について、[PDF の取り込み](ingest-pdf.md#ocr-信頼度を報告する)で取得した認識器の信頼度とする。
 - エンティティのページには、`aliases`（同じエンティティの別名や表記の違い）、`kind`（`person`、`paper`、`product` など）を加えてもよい。
 - シンセシスのページには、`question`（クエリから保存した場合は、元の質問）、`asked`（質問した日付）、`sources_consulted` を加えてもよい。`sources` にはソースの要約ページだけを入れ、`sources_consulted` には種類を問わず参照したページ（コンセプト、エンティティ、ほかのシンセシスを含む）を入れる。
 
