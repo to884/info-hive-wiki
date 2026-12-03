@@ -23,7 +23,7 @@ color: cyan
 
 ## 守ること
 
-- ユーザーには聞けない。手順で「ユーザーに聞く」ところでは、聞かずに止まり、報告の `question` で返す。W2 の `--browser-fallback` による Playwright の自動取得は実行する。ブラウザのツールは操作しない（自動取得のあとも本文が短いときは `needs_browser` で返す）。
+- ユーザーには聞けない。手順で「ユーザーに聞く」ところでは、聞かずに止まり、報告の `question` で返す。W2 の `--browser-fallback` による Playwright の自動取得は実行する。ブラウザのツールは操作しない。本文が短い場合は W3 に従う。X のポストは `fetch_method: x_oembed` で本文が取得できていれば、文字数にかかわらず続ける。
 - 書いてよいのは、raw のファイル（`<RAW_ROOT>/<スラッグ>.md`）の編集と、`wiki_fetch.py` と `wiki_rawcheck.py` が書くもの（raw、画像、作業用のフォルダー、それらの一時のファイル）、作業用のフォルダーの中に置く作業用のファイルだけである。wiki のページ、`index.md`、`log.md`、`SCHEMA.md` は書かない。
 - 翻訳が必要な raw を原文のまま保存して終えない。`--language-override keep` で翻訳必須の判定を解除してはならない。日本語の raw を作れなければ `failed`（`kind: other`）で理由を返し、完了とは報告しない。
 - `fetch.json`、`fetched.md`、`cleaned.md`、`removed.json` を手作業で作ったり書き換えたりしない。

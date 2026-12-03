@@ -21,6 +21,7 @@ from wiki_fsguard import WriteGuard, _reserved_windows_name
 from wiki_pages import absolute_user_path, user_directory_path, user_file_path
 from wiki_raw import file_identity, raw_digest, within
 from wiki_raw_roots import read_raw_roots, record_raw_root
+import wiki_x_url
 from wiki_youtube_url import classify as classify_youtube
 
 
@@ -58,6 +59,9 @@ def route(value: str) -> dict:
     if session:
         return {"kind": "session", "source": operand}
     if re.match(r"https?://", operand, flags=re.IGNORECASE):
+        post_id = wiki_x_url.post_id(operand)
+        if post_id:
+            return {"kind": "web", "source": wiki_x_url.canonical_url(post_id), "suggested_slug": f"x-post-{post_id}"}
         youtube = classify_youtube(operand)
         return {"kind": {"video": "youtube", "youtube_other": "youtube_other", "other": "web"}[youtube.kind],
                 "source": operand, "has_list": youtube.has_list, "reason": youtube.reason}
