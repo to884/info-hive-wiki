@@ -20,7 +20,7 @@ PDF の絶対パスに `ocr_mode=<値>` が続く場合は控え、`route` の�
 | --- | --- |
 | `local` | [ローカル資料の保存](ingest-local.md) |
 | `pdf` | [PDF の取り込み](ingest-pdf.md)。rag の有無と OCR の指定を確認する |
-| `web` | [Web ページの取り込み](ingest-web.md) |
+| `web` | [Web ページの取り込み](ingest-web.md)。X（旧 Twitter）の公開ポストもここで扱い、`suggested_slug` があれば使う |
 | `youtube` | [YouTube の動画の取り込み](ingest-youtube.md)。`has_list` が真ならその動画だけを扱う |
 | `session`、`session_file` | [会話の取り込み](ingest-session.md)。JSONL が会話の記録と認められないときは止まる。通常資料として扱うには利用者の明示の依頼を得る |
 | `youtube_other` | 動画の URL が必要な理由を伝えて止まる |

@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-03
+
+### 追加
+
+- X（旧 Twitter）の公開ポストを URL から取り込めるようにした。本文、リンク、投稿者、表示日を記録し、埋め込みが省略されている場合は公開ページで同じポストの本文を照合する。
+
 ## [0.59.0] - 2026-12-02
 
 ### 追加
@@ -1352,7 +1358,8 @@ Web ページの取得（`wiki_fetch.py`）が、Medium の記事の図とコー
 [0.2.0]: https://github.com/to884/info-hive-wiki/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/to884/info-hive-wiki/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/to884/info-hive-wiki/releases/tag/v0.1.0
-[Unreleased]: https://github.com/to884/info-hive-wiki/compare/v0.59.0...HEAD
+[Unreleased]: https://github.com/to884/info-hive-wiki/compare/v0.60.0...HEAD
+[0.60.0]: https://github.com/to884/info-hive-wiki/compare/v0.59.0...v0.60.0
 [0.59.0]: https://github.com/to884/info-hive-wiki/compare/v0.58.0...v0.59.0
 [0.58.0]: https://github.com/to884/info-hive-wiki/compare/v0.57.3...v0.58.0
 [0.57.3]: https://github.com/to884/info-hive-wiki/compare/v0.57.2...v0.57.3
