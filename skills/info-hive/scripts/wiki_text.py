@@ -639,11 +639,14 @@ def format_fm_value(value, *, quote_date_strings=False) -> str:
     """frontmatter に書く値を文字列にする。文字列は二重引用符で囲み、日付と数値は囲まない。"""
     import json
     from datetime import date
+    from decimal import Decimal
 
     if value is None:
         return ""
     if isinstance(value, bool):
         return "true" if value else "false"
+    if isinstance(value, Decimal) and value.is_finite():
+        return format(value, "f")
     if isinstance(value, (int, float)):
         return str(value)
     if isinstance(value, date):

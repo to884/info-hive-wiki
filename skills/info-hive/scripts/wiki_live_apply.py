@@ -483,6 +483,8 @@ def ingest_date(plan, value):
 
 
 def new_source(work, plan, guard, args):
+    from decimal import Decimal
+
     from wiki_raw_ingest import source_slug
 
     title = one_line(args.title)
@@ -502,6 +504,12 @@ def new_source(work, plan, guard, args):
     for field in ("url", "session_id", "rag_job_id"):
         if (value := getattr(args, field, None)) is not None:
             meta[field] = one_line(value)
+    if (value := getattr(args, "ocr_confidence", None)) is not None:
+        if "rag_job_id" not in meta:
+            raise PublicationError("--ocr-confidence には --rag-job-id が必要です")
+        if not re.fullmatch(r"(?:0\.[0-9]{2}|1\.00)", value):
+            raise PublicationError("--ocr-confidence は 0.00 から 1.00 の小数 2 桁で指定してください")
+        meta["confidence"] = Decimal(value)
     heading = re.sub(r"([!\"#$%&'()*+,./:;<=>?@\[\\\]^_`{|}~])", r"\\\1", title)
     draft = format_frontmatter(meta, quote_date_strings=True) + f"\n# {heading}\n\n"
     name = f"sources/{slug}.md"
@@ -1393,6 +1401,7 @@ def main(argv):
             item.add_argument("--url")
             item.add_argument("--session-id")
             item.add_argument("--rag-job-id")
+            item.add_argument("--ocr-confidence", help="rag の PDF の親の要約ページに記録する OCR 信頼度（0.00〜1.00）")
         if command == "index-add":
             item.add_argument("--file", required=True)
             item.add_argument("--section")
