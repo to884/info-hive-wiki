@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+## [0.63.1] - 2026-12-04
+
+### 修正
+
+- ライブの `/wiki:browse` は、選んだ wiki に対応する raw を使って保存済みの画像と動画を表示する。raw を確認できない場合も記事の本文を開き、起動結果に理由を示す。
+
 ## [0.63.0] - 2026-12-04
 
 ### 追加
@@ -1389,7 +1395,8 @@ Web ページの取得（`wiki_fetch.py`）が、Medium の記事の図とコー
 [0.2.0]: https://github.com/to884/info-hive-wiki/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/to884/info-hive-wiki/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/to884/info-hive-wiki/releases/tag/v0.1.0
-[Unreleased]: https://github.com/to884/info-hive-wiki/compare/v0.63.0...HEAD
+[Unreleased]: https://github.com/to884/info-hive-wiki/compare/v0.63.1...HEAD
+[0.63.1]: https://github.com/to884/info-hive-wiki/releases/tag/v0.63.1
 [0.63.0]: https://github.com/to884/info-hive-wiki/releases/tag/v0.63.0
 [0.60.1]: https://github.com/to884/info-hive-wiki/compare/v0.60.0...v0.60.1
 [0.60.0]: https://github.com/to884/info-hive-wiki/compare/v0.59.0...v0.60.0
