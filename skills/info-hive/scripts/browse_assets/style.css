@@ -503,3 +503,6 @@ a.ext::after { content: " ↗"; }
   .wl-unresolved, .wl-ambiguous { color: LinkText; }
   p.notice, p.incomplete { border-color: CanvasText; }
 }
+
+.wiki-video { display: block; max-width: 100%; max-height: 70vh; margin-block: 1rem; }
+.wiki-x-image { display: block; max-width: 100%; height: auto; margin-block: 1rem; }

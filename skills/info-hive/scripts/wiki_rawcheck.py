@@ -50,6 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from wiki_text import localize_argparse, parse_frontmatter_text  # noqa: E402
 import wiki_initialized  # noqa: E402
 import wiki_pages  # noqa: E402
+import wiki_x_url  # noqa: E402
 from wiki_fsguard import WriteGuard  # noqa: E402
 from wiki_raw_roots import record_raw_root  # noqa: E402
 
@@ -1183,6 +1184,30 @@ def compare(a: Node, b: Node, translate: bool, errors: list[dict], warnings: lis
         compare(ca, cb, translate, errors, warnings, style, path=f"{path}/{index}", translation=translation)
 
 
+def check_x_media(guard: WriteGuard, slug: str, key: str, names) -> list[dict]:
+    if names is None:
+        return []
+    label = "動画" if key == "x_videos" else "画像"
+    kind = "x_video" if key == "x_videos" else "x_image"
+    if not isinstance(names, list) or not 1 <= len(names) <= 4:
+        return [{"kind": kind, "message": f"X の添付{label}の記録を確認できません"}]
+    errors = []
+    remaining = wiki_x_url.MEDIA_MAX_BYTES
+    pattern = wiki_x_url.MEDIA_NAMES[key]
+    for index, name in enumerate(names, 1):
+        match = pattern.fullmatch(name) if isinstance(name, str) else None
+        if match is not None and match["slug"] == slug:
+            with guard.open_read(guard.root / "assets" / slug / name, missing_ok=True) as handle:
+                data = handle.read(remaining + 1) if handle is not None else b""
+            ext = Path(name).suffix[1:]
+            if (len(data) <= remaining and wiki_x_url.matches_media_type(data, ext)
+                    and hashlib.sha256(data).hexdigest() == match["sha"]):
+                remaining -= len(data)
+                continue
+        errors.append({"kind": kind, "message": f"X の添付{label} {index} が取得時のファイルと一致しません"})
+    return errors
+
+
 def check(wiki: Path, raw_root: Path, slug: str, override: str | None, reason: str | None,
           translation_review: bool = False) -> tuple[int, dict]:
     wd = work_dir(wiki, slug)
@@ -1211,6 +1236,10 @@ def check(wiki: Path, raw_root: Path, slug: str, override: str | None, reason: s
     src_fm, src_body = split_frontmatter(source_bytes.decode("utf-8").replace("\r\n", "\n"))
     out_fm, out_body = split_frontmatter(raw_bytes.decode("utf-8").replace("\r\n", "\n"))
     errors: list[dict] = []
+    if fetch.get("fetch_method") == "x_oembed":
+        source_meta = parse_frontmatter_text("\n".join(src_fm[1:-1]))
+        for key in wiki_x_url.MEDIA_NAMES:
+            errors.extend(check_x_media(raw_guard, slug, key, source_meta.get(key)))
     warnings: list[dict] = []
     if override == "keep" and required:
         errors.append({"kind": "translation_required",

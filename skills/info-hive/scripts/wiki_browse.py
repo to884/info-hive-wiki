@@ -43,6 +43,8 @@ import secrets  # noqa: E402
 import threading  # noqa: E402
 import time  # noqa: E402
 import urllib.parse  # noqa: E402
+
+import wiki_x_url  # noqa: E402
 # Path は持たない。純粋なパスの操作だけを使う（入出力は層の口。構造の直しの設計の 3）
 from pathlib import PurePath  # noqa: E402
 
@@ -430,7 +432,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _send(self, code: int, body: bytes, ctype: str = "text/plain; charset=utf-8", extra: "dict | None" = None,
               csp: "str | None" = None, cache: "str | None" = None):
-        if code in (200, 304) and getattr(self, "_kind", None) == "view":
+        if code in (200, 206, 304) and getattr(self, "_kind", None) == "view":
             if not self._publication_available():
                 return self._text(410, "公開版を取得できません")
             if self.server.app.publication is not None:
@@ -621,6 +623,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if c is None:
             return self._text(503, "Wiki を組み立てている。少し待ってから再読み込みする" if stale == "building"
                               else "Wiki を組み立てられない。lint で確かめる", {"Retry-After": "5"})
+        if name in c.x_media_paths:
+            raw_path, sha, ext = c.x_media_paths[name]
+            return self._x_media(app.state.raw_root, raw_path, sha, ext)
         if not c.knows(name):
             index = "index.html"
             body = ('<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>見つからない</title>'
@@ -674,6 +679,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._control_locate("/".join(rest[1:]))   # 符号化していない `concepts/a` の形
         return self._text(405 if op in ("status", "stop", "locate") else 404,
                           "Method Not Allowed" if op in ("status", "stop", "locate") else "Not Found")
+
+    def _x_media(self, raw_root, raw_path, sha, ext):
+        try:
+            data = fs.read_raw_input(raw_root, raw_path, wiki_x_url.MEDIA_MAX_BYTES)
+        except (fs.Absent, fs.Unknown, fs.TooLarge):
+            return self._text(404, "添付メディアを取得できません")
+        if not wiki_x_url.matches_media_type(data, ext) or hashlib.sha256(data).hexdigest() != sha:
+            return self._text(404, "添付メディアを取得できません")
+
+        csp = "default-src 'none'; sandbox"
+        if ext != "mp4":
+            return self._send(200, data, wiki_x_url.MEDIA_TYPES[ext], csp=csp)
+        extra = {"Accept-Ranges": "bytes"}
+        requested = self.headers.get("Range")
+        if requested is None:
+            return self._send(200, data, "video/mp4", extra, csp=csp)
+
+        length = len(data)
+        match = re.fullmatch(r"bytes=([0-9]{0,20})-([0-9]{0,20})", requested)
+        if match and any(match.groups()):
+            first, last = match.groups()
+            start = int(first) if first else max(0, length - int(last))
+            end = min(int(last), length - 1) if first and last else length - 1
+            if start <= end:
+                extra["Content-Range"] = f"bytes {start}-{end}/{length}"
+                return self._send(206, data[start:end + 1], "video/mp4", extra, csp=csp)
+        extra["Content-Range"] = f"bytes */{length}"
+        return self._text(416, "要求された動画の範囲を取得できません", extra)
 
     def do_GET(self):
         self._route()
