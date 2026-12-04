@@ -25,9 +25,11 @@ import secrets
 import stat
 import sys
 import time
+from pathlib import Path
 
 import wiki_pages
 import wiki_overview
+import wiki_workspace
 
 WORK_MARKER = ".browse-work"
 SERVER_MARKER = ".browse-server"
@@ -180,6 +182,10 @@ class Os:
         from wiki_apply import resolve_publication
 
         return resolve_publication(path, release_id)
+
+    def browse_target(self, wiki):
+        start = Path(self.realpath(os.getcwd()))
+        return wiki_workspace.resolve_target(start, {"explicit": {"wiki": str(wiki)}})
 
     def semantic_read(self, path, release_id, claim_id, legacy=None):
         from wiki_semantic_reader import read_legacy_claim, read_semantic_status, read_semantics
@@ -1622,6 +1628,30 @@ def _walk_raw_inputs(root):
                 else:
                     entries.append(("raw", rel, st.st_size, st.st_mtime_ns))
     return sorted(entries, key=lambda entry: wiki_pages._sort_key(entry[1]))
+
+
+def browse_raw_root(wiki, raw_root: str | None) -> tuple[str | None, str | None]:
+    """閲覧する wiki に対応する raw と、起動時に知らせる読み取りの問題を返す。"""
+    if raw_root is None:
+        try:
+            target = x("browse_target", wiki)
+        except (wiki_workspace.WorkspaceError, Absent, Unknown, ValueError, RuntimeError) as exc:
+            notice = "作業領域の設定やパスを確認できないため、添付を表示できません。"
+            path = getattr(exc, "path", None)
+            detail = f"{exc}（{path}）" if path else str(exc)
+            return None, f"{notice}\n{detail}"
+        raw_root = target["raw"]
+        if target["status"] != "ready" or raw_root is None:
+            notice = "選んだ wiki に対応する raw の保存先を特定できません。添付を表示できません。"
+            return None, "\n".join([notice, *target["warnings"]])
+    raw_root = os.path.abspath(os.path.expanduser(raw_root))
+    try:
+        listdir(raw_root)
+    except Absent:
+        return raw_root, "raw の保存先のディレクトリが見つかりません。添付を表示できません。"
+    except Unknown:
+        return raw_root, "raw の保存先を読み取れないため、添付を表示できません。"
+    return raw_root, None
 
 
 def read_raw_input(root, rel, limit=None):

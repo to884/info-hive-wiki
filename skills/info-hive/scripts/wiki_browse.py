@@ -866,11 +866,14 @@ def browse_report(reused: bool, drawn: str | None, requested: str | None, page_s
 
 
 def _emit(url: str, port: int, reused: bool, page_state: "str | None", open_browser: bool,
-          drawn: "str | None", requested: "str | None" = None) -> None:
+          drawn: "str | None", requested: "str | None" = None, *, raw_notice: str | None = None) -> None:
     """起動の出力（通信）。scope には、URL の先のサーバーの BrowseState.scope を書く。"""
+    report = browse_report(reused, drawn, requested, page_state)
+    if raw_notice is not None:
+        report += "\n" + raw_notice
     try:
         print(json.dumps({"url": url, "port": port, "reused": reused, "page": page_state, "scope": drawn,
-                          "report": browse_report(reused, drawn, requested, page_state)},
+                          "report": report},
                          ensure_ascii=False), flush=True)
     except (OSError, ValueError):
         say("起動の知らせを標準出力に出せなかった")
@@ -893,7 +896,7 @@ def _page_url(base_url_for, port, token, target):
 
 
 def serve(root: PurePath, page: "str | None", open_browser: bool, idle: float, verbose: bool = False,
-          scope: "str | None" = None, *, raw_root=None, publication=None) -> int:
+          scope: "str | None" = None, *, raw_root=None, raw_notice: str | None = None, publication=None) -> int:
     bdir = browse_dir()
     state_dir = _state_dir(root)
     if os.name == "nt" and os.environ.get(common.DATA_DIR_ENV, "").strip():
@@ -941,7 +944,7 @@ def serve(root: PurePath, page: "str | None", open_browser: bool, idle: float, v
                 return f"http://127.0.0.1:{rec['port']}/{rec['view_token']}/w/{key}/{_quote_path(name)}"
             url, state = _page_url(url_for, int(rec["port"]), rec["control_token"], page)
             # 今回の --scope ではなく、動いているサーバー自身が操作の口で答えたものを書く。
-            _emit(url, int(rec["port"]), True, state, open_browser, _drawn_scope(live), scope)
+            _emit(url, int(rec["port"]), True, state, open_browser, _drawn_scope(live), scope, raw_notice=raw_notice)
             return EXIT_OK
         if time.monotonic() >= deadline:
             if outcome == "unreadable":
@@ -953,7 +956,7 @@ def serve(root: PurePath, page: "str | None", open_browser: bool, idle: float, v
         server_thread = threading.Thread(target=app.httpd.serve_forever, kwargs={"poll_interval": 0.2}, daemon=True)
         server_thread.start()
         url, state = _page_url(app.url, app.port, app.control_token, page)
-        _emit(url, app.port, False, state, open_browser, app.state.scope, scope)
+        _emit(url, app.port, False, state, open_browser, app.state.scope, scope, raw_notice=raw_notice)
         server_thread.join()
     finally:
         # 終了: 待ち受けを閉じる、記録を消す、ロックを離す、の順にする（設計の 7.1）
@@ -1114,7 +1117,7 @@ def _add_server_commands(sub, common_args) -> None:
     """serve と stop（設計の 8）。"""
     s = sub.add_parser("serve", help="127.0.0.1 のサーバーを起動して開く（動いていれば使い回す）", parents=[common_args])
     s.add_argument("wiki")
-    s.add_argument("--raw-root", help="raw カテゴリに表示する Markdown のルート")
+    s.add_argument("--raw-root", help="原本と添付の保存先（省略時は選んだ wiki に対応する raw を解決する）")
     s.add_argument("--release-id", help="閲覧する公開版")
     s.add_argument("--page", default=None, help="開くページ（[[slug]] と同じ規則で探す）")
     s.add_argument("--no-open", action="store_true", help="ブラウザで開かない（URL を出すだけ）")
@@ -1132,9 +1135,11 @@ def _run_server_command(args, root: PurePath, *, publication=None) -> int:
     if args.cmd == "serve":
         if publication is not None:
             return serve(root, args.page, not args.no_open, args.idle_timeout, args.verbose, args.scope,
+                         raw_notice="公開版を表示しています。ライブ wiki の原本にある添付は表示できません。",
                          publication=publication)
+        raw_root, raw_notice = fs.browse_raw_root(root, args.raw_root)
         return serve(root, args.page, not args.no_open, args.idle_timeout, args.verbose, args.scope,
-                     raw_root=args.raw_root)
+                     raw_root=raw_root, raw_notice=raw_notice)
     if args.cmd == "stop":
         return stop(root)
     raise Failed(f"未対応のコマンド: {args.cmd}")
