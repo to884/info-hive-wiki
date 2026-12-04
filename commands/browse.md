@@ -14,7 +14,7 @@ Index で選んだ「タグ」と「種類」（ソース、raw、すべてな�
 
 プロジェクトの wiki では、サイドバーの先頭に「<親ディレクトリ名>の wiki」と表示する。名前は、リンクを解決した wiki のパスから取り出す。公開版では元の wiki のパスを使う。親に名前がなければ「プロジェクトの wiki」と表示する。
 
-サーバー版で「原本」欄にリンクが出るときは、そのリンクから raw の Markdown 本文を読める。リンクの対象は、指定された raw の根から読み込んだ Markdown に限る。SHA-256 が記録されている場合は、本文の版を照合できるときだけリンクする。 X の添付を保存した原本と、その原本を参照する要約ページでは、本文の下に画像と動画プレーヤーを表示する。
+ライブ wiki の閲覧では、選んだ wiki に対応する raw の保存先を使う。「原本」欄のリンクからは、raw にある Markdown の本文を読める。SHA-256 が記録されている場合は、本文の版を照合できるときだけリンクする。X の添付を保存した原本と、その原本を参照する要約ページでは、本文の下に画像と動画プレーヤーを表示する。raw の保存先を確認できない場合も記事の本文を開ける。添付を表示できない理由は起動結果の `report` に出る。
 
 サーバー版の Index にある「Ossie の意味と根拠」では、開いた公開版の状態と主張の件数を確認できる。Ossie を設定した版では、既知の主張 ID を入力すると採用時の評価、その版の評価、照合できた根拠の引用を表示する。原本や記事が変更された場合は参照できない理由を表示する。互換グラフに載っている主張 ID は、MCP の `graph` の同じ公開版のエッジの `metadata_json` から取得できる。
 
@@ -24,8 +24,11 @@ Index で選んだ「タグ」と「種類」（ソース、raw、すべてな�
 
 0. `skills/info-hive/references/command-target.md` を読み、`resolve_target` または CLI の `--resolve` で対応する `<WIKI_ROOT>` と `<RAW_ROOT>` を決める。未初期化または確認不能と返った場合は、診断を示して止まる。`scope` が null ならスコープの指定は省く。
 1. 引数が `--stop` なら、`uv run --script "${CLAUDE_PLUGIN_ROOT}/skills/info-hive/scripts/wiki_browse.py" stop "<WIKI_ROOT>"` を実行し、標準出力の JSON の `report` を伝えて終わる。止められなかったときは、標準エラーの文をそのまま伝える。
-2. それ以外なら、`uv run --script "${CLAUDE_PLUGIN_ROOT}/skills/info-hive/scripts/wiki_browse.py" serve "<WIKI_ROOT>"` を**裏で**（終わるのを待たずに）起動する。対応する `<RAW_ROOT>` が決まったら `--raw-root "<RAW_ROOT>"` を足す。slug があれば `--page "<slug>"` を足す。スコープを決めたなら、`--scope user` か `--scope project` を足す。決めなかったら付けない。Claude Code のデスクトップアプリでは `--no-open` を足し、URL をブラウザペインで開く。それ以外では、`--no-open` を付けずに起動すると、既定のブラウザで開く。
-3. 標準出力の最初の JSON から `report` と `url` を示す。JSON が出ずに終了した場合は標準エラーの理由を示す。
+2. それ以外なら、`python "${CLAUDE_PLUGIN_ROOT}/skills/info-hive/scripts/wiki_apply.py" view --wiki "<WIKI_ROOT>"` で読む版を確認する。版を確認できなければ理由を示して止まる。手順 0 と同じプロジェクトルートから `uv run --script "${CLAUDE_PLUGIN_ROOT}/skills/info-hive/scripts/wiki_browse.py" serve "<WIKI_ROOT>"` を**裏で**起動する。
+   - `release_id` が `null` のときは、手順 0 で `<RAW_ROOT>` が決まっていれば `--raw-root "<RAW_ROOT>"` を足す。省略時は、スクリプトが作業領域の設定や既定の配置から選んだ wiki に対応する raw を探す。
+   - `release_id` があるときは `--release-id "<ID>"` を足し、`--raw-root` は省く。
+   - slug があれば `--page "<slug>"` を足す。スコープが決まっていれば `--scope user` か `--scope project` を足す。Claude Code のデスクトップアプリでは `--no-open` を足して、URL をブラウザペインで開く。省略時は既定のブラウザで開く。
+3. 標準出力の最初の JSON から `report` と `url` を示す。起動までに公開版へ切り替わり、ライブの raw を指定できないと返った場合は、手順 2 で版を確認し直す。それ以外で JSON が出ずに終了した場合は標準エラーの理由を示す。
 4. サーバーは、操作がない状態が 2 時間続くと終わる（`--idle-timeout <秒>` で変えられる）。Claude Code を終えても終わる。止めるには `/wiki:browse --stop` を使う。サーバーの URL のトークンは起動ごとに変わるので、終わったあとに開いていたタブのリンクは動かない。もう一度 `/wiki:browse` を実行する。
 5. ページの内容に問題を見つけても、閲覧の画面からは直せない。lint（`/wiki:lint`）で確かめ、ページを編集する。サーバーは次の要求で新しい内容を表示する。
 
