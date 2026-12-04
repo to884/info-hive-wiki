@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-04
+
+### 追加
+
+- ライブの `/wiki:browse` で X の添付画像や右上の拡大アイコンをクリックすると、画像ビューアーが開く。ホイールで拡大・縮小し、ドラッグで表示範囲を移動できる。
+
 ## [0.62.0] - 2026-12-04
 
 ### 追加
@@ -1383,7 +1389,8 @@ Web ページの取得（`wiki_fetch.py`）が、Medium の記事の図とコー
 [0.2.0]: https://github.com/to884/info-hive-wiki/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/to884/info-hive-wiki/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/to884/info-hive-wiki/releases/tag/v0.1.0
-[Unreleased]: https://github.com/to884/info-hive-wiki/compare/v0.60.1...HEAD
+[Unreleased]: https://github.com/to884/info-hive-wiki/compare/v0.63.0...HEAD
+[0.63.0]: https://github.com/to884/info-hive-wiki/releases/tag/v0.63.0
 [0.60.1]: https://github.com/to884/info-hive-wiki/compare/v0.60.0...v0.60.1
 [0.60.0]: https://github.com/to884/info-hive-wiki/compare/v0.59.0...v0.60.0
 [0.59.0]: https://github.com/to884/info-hive-wiki/compare/v0.58.0...v0.59.0
