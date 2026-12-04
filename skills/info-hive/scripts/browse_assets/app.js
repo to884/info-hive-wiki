@@ -340,21 +340,27 @@
       }
     });
 
-    var selector = ".wiki-fig > img";
+    var selector = ".wiki-fig > img, img.wiki-x-image";
     function addTrigger(img) {
-      if (!img.complete || !img.naturalWidth || img.closest("a")) { return; }
-      var figure = img.parentElement;
+      if (!img.complete || !img.naturalWidth || img.closest("a, button")) { return; }
+      var container = img.parentElement;
       var trigger = el("button", "wiki-image-trigger");
       trigger.type = "button";
       trigger.setAttribute("aria-haspopup", "dialog");
       trigger.setAttribute("aria-label", (img.alt.trim() || "画像") + "を拡大");
       var imageTheme = img.getAttribute("data-fig-theme");
       if (imageTheme) { trigger.setAttribute("data-fig-theme", imageTheme); }
-      figure.insertBefore(trigger, img);
+      container.insertBefore(trigger, img);
       trigger.appendChild(img);
+      if (img.classList.contains("wiki-x-image")) {
+        trigger.classList.add("wiki-image-trigger-photo");
+        var glyph = icon("zoomIn", 20);
+        glyph.classList.add("wiki-image-trigger-icon");
+        trigger.appendChild(glyph);
+      }
       trigger.addEventListener("click", function () {
         if (dialog.open || !img.complete || !img.naturalWidth) { return; }
-        var theme = imageTheme || figure.getAttribute("data-theme");
+        var theme = imageTheme || container.getAttribute("data-theme");
         if (theme) { dialog.setAttribute("data-theme", theme); }
         else { dialog.removeAttribute("data-theme"); }
         // SVG は拡大時も img として扱う。元の URL へは移動しない。
@@ -373,7 +379,8 @@
       });
     }
 
-    // サーバー版の Mermaid は後から画像を作る。ボタンで包んだあとも、figures.js は保持する img を使って描き直す。
+    // 遅延読み込みする添付画像と、後から作る Mermaid の画像も拾う。
+    // ボタンで包んだあとも、figures.js は保持する img を使って描き直す。
     body.addEventListener("load", function (ev) {
       if (ev.target.matches(selector)) { addTrigger(ev.target); }
     }, true);
