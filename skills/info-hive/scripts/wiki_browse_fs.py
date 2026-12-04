@@ -1624,8 +1624,8 @@ def _walk_raw_inputs(root):
     return sorted(entries, key=lambda entry: wiki_pages._sort_key(entry[1]))
 
 
-def read_raw_input(root, rel):
-    """raw の根より下のリンクを拒み、一覧に載った Markdown を読む。"""
+def read_raw_input(root, rel, limit=None):
+    """raw の根より下のリンクを拒み、閲覧に使う原本や添付を読む。"""
     parts = rel.split("/")[1:]  # 先頭の raw/ は閲覧用の名前空間
     for pos in range(1, len(parts)):
         if kind(os.path.join(root, *parts[:pos])) != "dir":
@@ -1634,7 +1634,7 @@ def read_raw_input(root, rel):
     st = x("lstat", path)
     if not stat.S_ISREG(st.st_mode) or getattr(st, "st_file_attributes", 0) & 0x400 or st.st_nlink > 1:
         raise Absent(rel)
-    return read_file(path)
+    return read_file(path) if limit is None else read_file_capped(path, limit)
 
 
 def read_input(root, rel) -> bytes:

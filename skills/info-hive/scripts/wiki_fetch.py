@@ -8,7 +8,7 @@ Markdown への変換、画像のダウンロード、frontmatter の出力を�
 
 保存するもの:
     <RAW_ROOT>/<スラッグ>.md                     本文の Markdown（frontmatter つき）
-    <RAW_ROOT>/assets/<スラッグ>/<スラッグ>-NN.<拡張子>  本文の画像（出現順の連番）
+    <RAW_ROOT>/assets/<スラッグ>/                  本文の画像と X の添付動画
 
 原文の HTML は保存しない。frontmatter に URL、題名、取得日時、原文 HTML の SHA-256、
 原文の言語（<html lang>）、取得に使ったスクリプトを書く。訳したモデルの表示名（translated_by）は
@@ -42,6 +42,7 @@ import hashlib
 import http.client
 import ipaddress
 import json
+import math
 import os
 import re
 import shutil
@@ -1165,6 +1166,17 @@ def check_slug(slug: str) -> None:
         raise ValueError(f"スラッグに Windows の予約された名前は使えない: {slug!r}")
 
 
+def protect_x_media(guard: WriteGuard, path: Path, warnings: list[str]) -> None:
+    if not warnings:
+        return
+    previous = guard.read_bytes(path)
+    fm = FRONTMATTER_RE.match(previous.decode("utf-8-sig")) if previous else None
+    meta = parse_frontmatter_text(fm.group(1)) if fm else {}
+    if any(meta.get(key) for key in wiki_x_url.MEDIA_NAMES):
+        raise FetchError("X の添付を取得できなかったため、保存済みのメディアと原本を保持しました。"
+                         + " ".join(warnings))
+
+
 def existing_sha(path: Path) -> str | None:
     text = path.read_text(encoding="utf-8-sig")
     m = FRONTMATTER_RE.match(text)
@@ -1403,6 +1415,115 @@ def expand_x_post(post_id: str, url: str, excerpt: str, prefix: str, timeout: fl
     return body
 
 
+def x_media_token(post_id: str) -> str:
+    """埋め込みのトークン用に、正の数を JavaScript の 36 進表記と同じ精度で丸める。"""
+    value = (float(post_id) / 1e15) * math.pi
+    fraction, integer = math.modf(value)
+    digits = int(integer)
+    delta = math.ulp(value) / 2
+    while fraction >= delta:
+        fraction, digit = math.modf(fraction * 36)
+        delta *= 36
+        digits = digits * 36 + int(digit)
+        if (fraction > 0.5 or (fraction == 0.5 and int(digit) % 2)) and fraction + delta > 1:
+            digits += 1
+            break
+    alphabet = "0123456789abcdefghijklmnopqrstuvwxyz"
+    token = ""
+    while digits:
+        digits, digit = divmod(digits, 36)
+        if digit:
+            token = alphabet[digit] + token
+    return token
+
+
+def x_video_url(url: str) -> bool:
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
+    return parts.scheme == "https" and parts.netloc == "video.twimg.com" and parts.path.endswith(".mp4")
+
+
+def x_image_url(url: str) -> bool:
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
+    return parts.scheme == "https" and parts.netloc == "pbs.twimg.com" and parts.path.startswith("/media/")
+
+
+def fetch_x_media(post_id: str, timeout: float, max_bytes: int, max_images: int
+                  ) -> tuple[list[bytes], list[tuple[str, bytes]], list[str]]:
+    """指定したポスト自身の動画と写真を、同じ埋め込みデータから取る。"""
+    query = urllib.parse.urlencode({"id": post_id, "token": x_media_token(post_id)})
+    endpoint = "https://cdn.syndication.twimg.com/tweet-result"
+    try:
+        data, _, _ = fetch(f"{endpoint}?{query}", timeout, max_bytes,
+                           accept="application/json", block_private=True)
+        post = json.loads(data)
+        if not isinstance(post, dict) or post.get("id_str") != post_id:
+            raise ValueError
+        media = post.get("mediaDetails", [])
+        if not isinstance(media, list):
+            raise ValueError
+    except (FetchError, ValueError, RecursionError):
+        return [], [], ["X の添付メディアの有無を確認できませんでした"]
+
+    videos = []
+    warnings = []
+    budget = min(max_bytes, wiki_x_url.MEDIA_MAX_BYTES)
+    entries = [item for item in media if isinstance(item, dict) and item.get("type") in ("video", "animated_gif")]
+    for index, item in enumerate(entries[:4], 1):
+        info = item.get("video_info")
+        variants = info.get("variants") if isinstance(info, dict) else None
+        candidates = {}
+        for variant in variants if isinstance(variants, list) else []:
+            if not isinstance(variant, dict) or variant.get("content_type") != "video/mp4":
+                continue
+            url = variant.get("url")
+            if isinstance(url, str) and x_video_url(url):
+                rate = variant.get("bitrate")
+                candidates[url] = rate if type(rate) is int else 0
+        for url in sorted(candidates, key=candidates.get, reverse=True) if budget else ():
+            try:
+                data, final_url, mime = fetch(url, timeout, budget, accept="video/mp4", block_private=True)
+            except FetchError:
+                continue
+            if (x_video_url(final_url) and mime.split(";", 1)[0].strip().lower() == "video/mp4"
+                    and wiki_x_url.is_mp4(data)):
+                videos.append(data)
+                budget -= len(data)
+                break
+        else:
+            warnings.append(f"X の添付動画 {index} を MP4 で取得できませんでした")
+    if len(entries) > 4:
+        warnings.append("X の添付動画が保存上限の 4 件を超えました")
+    photos = [item for item in media if isinstance(item, dict) and item.get("type") == "photo"]
+    images = []
+    remaining = min(max_bytes, wiki_x_url.MEDIA_MAX_BYTES)
+    for index, photo in enumerate(photos[:max_images], 1):
+        url = photo.get("media_url_https")
+        if remaining > 0 and isinstance(url, str) and x_image_url(url):
+            try:
+                data, final_url, mime = fetch(url, timeout, remaining, accept="image/jpeg,image/png",
+                                             block_private=True)
+            except FetchError:
+                pass
+            else:
+                content_type = mime.split(";", 1)[0].strip().lower()
+                ext = image_ext(content_type, final_url)
+                if (x_image_url(final_url) and ext in wiki_x_url.IMAGE_SIGNATURES
+                        and content_type == wiki_x_url.MEDIA_TYPES[ext] and wiki_x_url.matches_media_type(data, ext)):
+                    images.append((ext, data))
+                    remaining -= len(data)
+                    continue
+        warnings.append(f"X の添付画像 {index} を取得できませんでした")
+    if max_images and len(photos) > max_images:
+        warnings.append(f"X の添付画像が保存上限の {max_images} 件を超えました")
+    return videos, images, warnings
+
+
 def fetch_x_post(post_id: str, timeout: float, max_bytes: int) -> tuple[bytes, str, PageContent]:
     """公開ポストの埋め込みから本文を取る。親・引用ポストの本文はたどらない。"""
     post_url = wiki_x_url.canonical_url(post_id)
@@ -1433,17 +1554,18 @@ def fetch_x_post(post_id: str, timeout: float, max_bytes: int) -> tuple[bytes, s
     elements = [n for n in quotes[0].children if isinstance(n, Node) and not is_dropped(n)]
     paragraphs = [n for n in elements if n.tag == "p"]
     excerpt = _clean_inline(" ".join(text_of(n, br=" ") for n in paragraphs))
-    if not excerpt or re.fullmatch(r"pic\.(?:twitter|x)\.com/\S+", excerpt):
+    if not elements:
         raise FetchError(error)
+    media_only = not excerpt or bool(re.fullmatch(r"pic\.(?:twitter|x)\.com/\S+", excerpt))
     footer = elements[-1]
     if footer.tag != "a" or wiki_x_url.post_id(footer.attrs.get("href", "")) != post_id:
         raise FetchError(error)
     conv = Converter(final_url)
     how = "twitter-tweet"
-    lang = paragraphs[0].attrs.get("lang", "").strip().lower()
+    lang = paragraphs[0].attrs.get("lang", "").strip().lower() if paragraphs else ""
     # 省略記号のあとに短縮リンクなどが付く場合もある。確認するときの冒頭はリンクの手前までにする。
     prefix = excerpt
-    for child in reversed(paragraphs[-1].children):
+    for child in reversed(paragraphs[-1].children if paragraphs else []):
         if isinstance(child, str) and not child.strip():
             continue
         if not isinstance(child, Node) or child.tag != "a":
@@ -1459,7 +1581,9 @@ def fetch_x_post(post_id: str, timeout: float, max_bytes: int) -> tuple[bytes, s
         lang = body.attrs["lang"].strip().lower() or lang
     else:
         blocks = [block for paragraph in paragraphs for block in conv.block(paragraph)]
-    if not blocks:
+    if media_only:
+        blocks = []
+    if not blocks and not media_only:
         raise FetchError(error)
     handle = urllib.parse.urlsplit(final_url).path.split("/")[1]
     display_author = _clean_inline(author) if isinstance(author, str) else ""
@@ -1667,12 +1791,23 @@ def build(args) -> tuple[int, dict]:
             method = "playwright"
             page = prepare_page(data, content_type, final_url, keep_noise)
     source_kind = {"html_file": "dom", "playwright": "dom", "x_oembed": "x_post_snapshot"}.get(method, "html")
+    x_videos, x_images, media_warnings = [], [], []
+    if method == "x_oembed":
+        x_videos, x_images, media_warnings = fetch_x_media(
+            x_post, args.timeout, args.max_bytes, 0 if args.no_images else min(4, max(0, args.max_images)))
+        page.warnings.extend(media_warnings)
+        if not page.blocks and not (x_videos or x_images):
+            raise FetchError(f"X の埋め込みからポスト {x_post} の本文または添付メディアを確認できない")
+        if x_videos:
+            data += b"\n" + b"".join(hashlib.sha256(video).digest() for video in x_videos)
+        if x_images:
+            data += b"\nimages\n" + b"".join(hashlib.sha256(image).digest() for _, image in x_images)
     sha = hashlib.sha256(data).hexdigest()
     # source_sha256_of は、どの取得か（dom はブラウザで保存した HTML）を示す。続きの手順は、本文が短いときに
     # ブラウザで取り直すかを、これで決める（dom なら、もうブラウザで取ってある）。
     result: dict = {"path": target.as_posix(), "url": source_url, "final_url": final_url, "source_sha256": sha,
                     "source_sha256_of": source_kind, "fetch_method": method, "unchanged": False,
-                    "warnings": []}
+                    "warnings": list(media_warnings)}
     if fallback_reason:
         result["browser_fallback_reason"] = fallback_reason
     if method == "playwright":
@@ -1689,6 +1824,7 @@ def build(args) -> tuple[int, dict]:
             wiki_rawcheck.check_image_backups(raw_guard, args.slug)
             if has_work:
                 wiki_rawcheck.check_work_files(wiki_guard, wd)
+            protect_x_media(raw_guard, target, media_warnings)
             old = existing_sha(target)
             if raw_version(raw_guard.file_info(target)) != initial:
                 raise ValueError("既存の raw を読んでいる間に版が変わった")
@@ -1705,7 +1841,7 @@ def build(args) -> tuple[int, dict]:
             return 3, result
 
     page = page or prepare_page(data, content_type, final_url, keep_noise)
-    result["warnings"].extend(page.warnings)
+    result["warnings"] = list(page.warnings)
     encoding, lang, how, title = page.encoding, page.lang, page.how, page.title
     blocks, removed_by_rule = page.blocks, page.removed
 
@@ -1781,6 +1917,20 @@ def build(args) -> tuple[int, dict]:
         body_blocks, removed_blocks = apply_block_rules(body_blocks, title)
         removed_by_rule.extend(removed_blocks)
     body = "\n\n".join(body_blocks).replace("\x00BR\x00", "  \n")
+    ja_ratio = japanese_text_ratio(strip_code(body))
+    attachments = {}
+    links = []
+    for kind, label, files in (("image", "画像", x_images),
+                               ("video", "動画", [("mp4", video) for video in x_videos])):
+        names = []
+        for index, (ext, content) in enumerate(files, 1):
+            name = f"{args.slug}-{kind}-{index}-{hashlib.sha256(content).hexdigest()}.{ext}"
+            pending.append((name, content))
+            names.append(name)
+            links.append(f"[添付{label} {index}]({_md_url(f'assets/{args.slug}/{name}')})")
+        if names:
+            attachments[f"x_{kind}s"] = names
+    body = "\n\n".join(part for part in [body, *links] if part)
 
     meta = {
         "url": source_url,
@@ -1799,6 +1949,7 @@ def build(args) -> tuple[int, dict]:
         meta["browser_session"] = browser_session
     if method == "x_oembed":
         meta.update(post_author=page.post_author, post_date=page.post_date)
+    meta.update(attachments)
     fm = "---\n" + "".join(f"{k}: {format_fm_value(v)}\n" for k, v in meta.items()) + "---\n"
     text = fm + "\n" + (f"# {title}\n\n" if title else "") + body + "\n"
 
@@ -1816,9 +1967,8 @@ def build(args) -> tuple[int, dict]:
         result["warnings"].append("本文が空になった。JavaScript で描くページかもしれない。ブラウザで本文を取る")
     elif method != "x_oembed" and len(re.sub(r"\s+", "", body)) < 500:
         result["warnings"].append("本文が短い。JavaScript で描くページか、本文の推定を誤った可能性がある")
-    ja_ratio = japanese_text_ratio(strip_code(body))
     translate = needs_translation(lang, ja_ratio)
-    if method == "x_oembed" and lang.split("-")[0] in ("ja", "zxx"):
+    if method == "x_oembed" and (not blocks or lang.split("-")[0] in ("ja", "zxx")):
         # X の短文では本文の言語を優先する。zxx はリンクだけなど、言語を含まないポストに付く。
         translate = False
     result.update({
@@ -1847,6 +1997,8 @@ def build(args) -> tuple[int, dict]:
         if raw_version(raw_guard.file_info(target)) != initial:
             raise ValueError("取得中に raw が変わった。いまの原本を確かめてやり直す")
         wiki_rawcheck.check_image_backups(raw_guard, args.slug)
+        if initial is not None:
+            protect_x_media(raw_guard, target, media_warnings)
         check_outputs(raw_guard, target, asset_dir, args.slug, pending)
         wiki_rawcheck.remove_work_dir(wiki, args.slug)
         wiki_guard.ensure_directory(wd)
@@ -1903,6 +2055,8 @@ def render_text(code: int, result: dict) -> str:
             # 旧版の写しの取り込みでは、原文の違いはページの更新とは限らない（DOM と HTML のハッシュは違う）。
             text += (f"\n{OLD_WORK_DIR_NOTE}。原文が違うのは、ページが更新されたからとは限らない"
                      "（ブラウザで保存した HTML から取った取り込みを、URL で取り直したときなど）")
+        if result["warnings"]:
+            text += "\n" + "\n".join(f"注意: {warning}" for warning in result["warnings"])
         return text
     out = [
         f"保存した: {result['path']}",
@@ -1934,7 +2088,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-images", action="store_true", help="画像をダウンロードせず、元の URL を参照する")
     parser.add_argument("--timeout", type=timeout_seconds, default=30,
                         help=f"1 回の取得の待ち時間（秒、0 より大きく {MAX_TIMEOUT:g} 以下、既定: 30）")
-    parser.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES, help="ページと画像 1 つの大きさの上限（既定: 20 MiB）")
+    parser.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES, help="ページ、画像 1 枚、X の種類ごとの添付合計に適用するバイト数の上限（既定: 20 MiB）")
     parser.add_argument("--max-images", type=int, default=50, help="保存する画像の数の上限（既定: 50）")
     parser.add_argument("--force", action="store_true", help="同じスラッグのファイルがあっても上書きする")
     parser.add_argument("--keep-noise", action="store_true",

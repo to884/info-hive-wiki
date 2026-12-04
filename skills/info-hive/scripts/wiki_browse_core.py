@@ -37,6 +37,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wiki_browse_fs as fs  # noqa: E402
 import wiki_browse_highlight as code_highlight  # noqa: E402
 import wiki_lint  # noqa: E402
+import wiki_x_url
 import wiki_pages  # noqa: E402
 import wiki_overview  # noqa: E402
 from wiki_raw import raw_path_is_safe  # noqa: E402
@@ -52,10 +53,10 @@ except (ImportError, SystemExit):
     wiki_graph_extract = None
 
 PROTOCOL_VERSION = 2   # 探しやすさの設計の 2.3、6（nav.js の形とグループの並びが変わった）
-CORE_VERSION = "browse-core-11"   # 11: コードフェンスを色分けする。
+CORE_VERSION = "browse-core-13"   # 13: X の原本に保存した添付画像も記事に表示する。
 NAME_LIMIT = 200
 # frame-src 'self' は、figures.js が作る Mermaid の図の枠のため（図の描画の設計の 7.3）
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-src 'self'; "
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; frame-src 'self'; "
        "base-uri 'none'; form-action 'none'")
 # Mermaid の図の枠（ADR-0030、図の描画の設計の 7.2）。サーバーだけが、トークンのない /_frame/<版>/ から配る。
 # 3 つのどれかを変えたら FRAME_VERSION を上げる（browse_assets/README.md と figures.js の定数も）
@@ -1046,6 +1047,7 @@ class Core:
         self.unreadable_ontology = [rel for kind, rel in unreadable if kind == "ontology"]
         self._render_lock = threading.Lock()
         self._build_pages()
+        self._build_x_media()
         self._build_assets()
         self.link_warnings = [{"path": rel, "kind": kind} for entry, rel, _size, kind in snapshot.entries
                               if entry == "link"]
@@ -1136,6 +1138,51 @@ class Core:
     @staticmethod
     def _raw_classification_tags(tags: list[str]) -> list[str]:
         return [tag for tag in tags if nfkc(tag).casefold() != "raw"]
+
+    def _build_x_media(self) -> None:
+        self.x_media_paths = {}
+        self.page_x_media = {}
+        for pid, disk in self.drawn.items():
+            page = self.pages[disk]
+            meta = page["meta"]
+            if page["kind"] != "raw" or meta.get("fetch_method") != "x_oembed":
+                continue
+            parts = PurePosixPath(disk).parts
+            if len(parts) != 2:
+                continue
+            slug = PurePosixPath(parts[-1]).stem
+            if slug.startswith(".") or "\\" in slug or ":" in slug:
+                continue
+            paths = []
+            for key, pattern in wiki_x_url.MEDIA_NAMES.items():
+                for name in wiki_pages.ref_values(meta.get(key))[:4]:
+                    match = pattern.fullmatch(name)
+                    if match is None or match["slug"] != slug:
+                        continue
+                    ext = PurePosixPath(name).suffix[1:]
+                    raw_path = f"raw/assets/{slug}/{name}"
+                    route = f"assets/x-media/{short_hash(raw_path, 32)}.{ext}"
+                    self.x_media_paths[route] = (raw_path, match["sha"], ext)
+                    paths.append(route)
+            if paths:
+                self.page_x_media[pid] = list(dict.fromkeys(paths))
+        for (source, _), target in self.snapshot.raw_targets.items():
+            if target in self.page_x_media:
+                self.page_x_media.setdefault(_page_id(source), []).extend(self.page_x_media[target])
+
+    def _x_media_html(self, pid: str, path: str) -> str:
+        parts = []
+        counts = defaultdict(int)
+        for name in dict.fromkeys(self.page_x_media.get(pid, ())):
+            src = html.escape(rel_href(path, name), quote=True)
+            kind = "動画" if name.endswith(".mp4") else "画像"
+            counts[kind] += 1
+            label = f"添付{kind} {counts[kind]}"
+            if kind == "動画":
+                parts.append(f'<video class="wiki-video" controls preload="none" aria-label="{label}" src="{src}"></video>\n')
+            else:
+                parts.append(f'<img class="wiki-x-image" loading="lazy" decoding="async" alt="{label}" src="{src}">\n')
+        return "".join(parts)
 
     def _build_assets(self) -> None:
         """図の svg の表（図の描画の設計の 6.2、6.3）。NFC で同じ綴りになる svg は、どれも描かない。"""
@@ -2217,7 +2264,7 @@ class Core:
         title = self.title(pid)
         back = "".join(f'<li class="fui-ListItem"><a href="{html.escape(rel_href(path, self.out_name[b]))}">'
                        f"{html.escape(self.title(b))}</a></li>" for b in self.backlinks[pid])
-        body = self.body_html(pid)
+        body = self.body_html(pid) + self._x_media_html(pid, path)
         diags = list(self.page_diagnostics(pid))
         if stale:
             diags.insert(0, {"kind": "stale", "reason": stale})
