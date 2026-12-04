@@ -506,3 +506,16 @@ a.ext::after { content: " ↗"; }
 
 .wiki-video { display: block; max-width: 100%; max-height: 70vh; margin-block: 1rem; }
 .wiki-x-image { display: block; max-width: 100%; height: auto; margin-block: 1rem; }
+.wiki-image-trigger-photo { position: relative; margin-block: 1rem; }
+.wiki-image-trigger-photo > .wiki-x-image { margin-block: 0; }
+.wiki-image-trigger-icon {
+  position: absolute;
+  inset-block-start: var(--spacingVerticalXS);
+  inset-inline-end: var(--spacingHorizontalXS);
+  padding: var(--spacingHorizontalXS);
+  border: var(--strokeWidthThin) solid var(--colorNeutralStroke1);
+  border-radius: var(--borderRadiusMedium);
+  background-color: var(--colorNeutralBackground1);
+  color: var(--colorNeutralForeground1);
+  pointer-events: none;
+}
