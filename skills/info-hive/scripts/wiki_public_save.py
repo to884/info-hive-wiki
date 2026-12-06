@@ -175,9 +175,9 @@ def approved_drafts(record):
         raise publish.PublicationError("承認済みの下書きと計画が一致しません")
     drafts, fingerprints = {}, {}
     for name, pair in record["drafts"].items():
-        live.page_path(name)
         before, after = map(live.unpack, pair)
         entry = plan["pages"][name]
+        live.draft_path(name, entry["kind"])
         if (after is None or not after.strip() or entry["kind"] not in {"new", "edit"}
                 or (entry["kind"] == "edit") != (before is not None)
                 or (publish.digest(before) if before is not None else None) != entry["before"]):

@@ -114,6 +114,12 @@ def index_path(name):
     return path
 
 
+def draft_path(name, kind):
+    if kind in {"edit", "rebase"} and (name == "index.md" or name.startswith("indexes/")):
+        return index_path(name)
+    return page_path(name)
+
+
 def overlapping(a, b):
     return a.is_relative_to(b) or b.is_relative_to(a)
 
@@ -367,7 +373,7 @@ def canonical_target(guard, relative_path):
 
 
 def register(work, plan, guard, command, name, *, initial=b""):
-    path = page_path(name)
+    path = draft_path(name, command)
     source = guard
     if "publication" in plan:
         from wiki_public_save import base_view
@@ -421,14 +427,14 @@ def snapshot(work, plan, *, verify_ingest=True):
     fingerprints = {}
     paths = {}
     for name, page in plan["pages"].items():
-        path = page_path(name)
+        kind = page["kind"]
+        if kind not in {"edit", "new"}:
+            raise PublicationError("下書きの操作が不正です")
+        path = draft_path(name, kind)
         key = folded_parts(path)
         if key in paths:
             raise PublicationError(f"同じ行き先が複数あります: {name}, {paths[key]}")
         paths[key] = name
-        kind = page["kind"]
-        if kind not in {"edit", "new"}:
-            raise PublicationError("下書きの操作が不正です")
         after = work.read_bytes(work.root / kind / path)
         before = work.read_bytes(work.root / "base" / path) if kind == "edit" else None
         if (after is None or not after.strip() or
@@ -552,7 +558,9 @@ def ingest_operations(work, plan, guard, args):
     source = WriteGuard(base_view(guard, plan).root, strict_root=True) if "publication" in plan else guard
     if "publication" not in plan:
         live_mode(guard)
-    top = source.read_bytes(canonical_target(source, Path("index.md")))
+    drafts, _ = snapshot(work, plan, verify_ingest=False)
+    top = (drafts["index.md"][1] if "index.md" in drafts
+           else source.read_bytes(canonical_target(source, Path("index.md"))))
     if top is None:
         raise Conflict("索引がありません: index.md")
     _, lines, _, _ = document(top)
@@ -569,7 +577,6 @@ def ingest_operations(work, plan, guard, args):
             targets[kind] = (split + ".md", None)
         elif not linked and len(found) == 1:
             targets[kind] = ("index.md", found[0])
-    drafts, _ = snapshot(work, plan, verify_ingest=False)
     summaries = dict(args.summary)
     types = ingest_page_types(drafts)
     if len(summaries) != len(args.summary) or types.keys() != summaries.keys() or not drafts:
@@ -760,7 +767,8 @@ def calculate_changes(guard, plan, drafts, *, apply=False):
     changes = dict(drafts)
     log_entries = []
     for name, (before, _) in drafts.items():
-        current_page = guard.read_bytes(canonical_target(guard, page_path(name)))
+        path = draft_path(name, "new" if before is None else "edit")
+        current_page = guard.read_bytes(canonical_target(guard, path))
         if apply and current_page != before:
             raise Conflict(f"ページの基準版が変わりました。rebase して差分を確認してください: {name}")
     for op in plan["operations"]:
