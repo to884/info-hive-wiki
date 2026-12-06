@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-06
+
 ### 修正
 
 - ローカルの Markdown の決定記録を取り込むときに、対応する未決事項とその索引・一覧・関連ページも確認する。既存の索引の項目を移す編集も、記事と同じ差分で承認できる。
@@ -1399,7 +1401,8 @@ Web ページの取得（`wiki_fetch.py`）が、Medium の記事の図とコー
 [0.2.0]: https://github.com/to884/info-hive-wiki/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/to884/info-hive-wiki/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/to884/info-hive-wiki/releases/tag/v0.1.0
-[Unreleased]: https://github.com/to884/info-hive-wiki/compare/v0.63.1...HEAD
+[Unreleased]: https://github.com/to884/info-hive-wiki/compare/v0.64.0...HEAD
+[0.64.0]: https://github.com/to884/info-hive-wiki/compare/v0.63.1...v0.64.0
 [0.63.1]: https://github.com/to884/info-hive-wiki/releases/tag/v0.63.1
 [0.63.0]: https://github.com/to884/info-hive-wiki/releases/tag/v0.63.0
 [0.60.1]: https://github.com/to884/info-hive-wiki/compare/v0.60.0...v0.60.1
