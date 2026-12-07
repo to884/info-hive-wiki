@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+## [0.64.1] - 2026-12-07
+
+### 修正
+
+- 決定記録から未決事項を更新する手順に、被リンク検索コマンドの `<skill-root>` をインストール先のパスに置き換える説明を加えた。
+
 ## [0.64.0] - 2026-12-06
 
 ### 修正
@@ -1401,7 +1407,8 @@ Web ページの取得（`wiki_fetch.py`）が、Medium の記事の図とコー
 [0.2.0]: https://github.com/to884/info-hive-wiki/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/to884/info-hive-wiki/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/to884/info-hive-wiki/releases/tag/v0.1.0
-[Unreleased]: https://github.com/to884/info-hive-wiki/compare/v0.64.0...HEAD
+[Unreleased]: https://github.com/to884/info-hive-wiki/compare/v0.64.1...HEAD
+[0.64.1]: https://github.com/to884/info-hive-wiki/releases/tag/v0.64.1
 [0.64.0]: https://github.com/to884/info-hive-wiki/compare/v0.63.1...v0.64.0
 [0.63.1]: https://github.com/to884/info-hive-wiki/releases/tag/v0.63.1
 [0.63.0]: https://github.com/to884/info-hive-wiki/releases/tag/v0.63.0
