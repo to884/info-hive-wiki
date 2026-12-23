@@ -89,7 +89,10 @@ def acceptance_recovery(guard, area, journal):
     if journal is not None:
         return "accept_live_edits" in journal
     marker = load(guard, area / TRANSACTION)
-    return isinstance(marker, dict) and marker.get("operation") == "accept_live_edits"
+    if marker is not None:
+        return isinstance(marker, dict) and marker.get("operation") == "accept_live_edits"
+    owner = load(guard, area / OWNER)
+    return isinstance(owner, dict) and owner.get("operation") == "accept_live_edits"
 
 
 def notify_acceptance_recovery(result):
@@ -960,13 +963,18 @@ def rollback(guard, area, journal, changes):
     return dict(journal["result"], state="aborted", reason=journal["reason"])
 
 
+def receipt_temporary(receipt):
+    return receipt.with_name(f".wiki-live-receipt-{receipt.stem}.tmp")
+
+
 def finish(guard, area, journal, checkpoint):
     from wiki_restore import acknowledge
 
     if "accept_live_edits" in journal:
         from wiki_live_accept import finish as finish_acceptance
 
-        return finish_acceptance(guard, area, journal, checkpoint)
+        with guard.hold_lock(area / "pending.lock", timeout=WAIT_SECONDS):
+            return finish_acceptance(guard, area, journal, checkpoint)
     if list(guard.root_id) != journal["wiki_identity"]:
         raise Conflict("日誌を作った wiki の実体が変わりました")
     try:
@@ -986,6 +994,9 @@ def finish(guard, area, journal, checkpoint):
     except (KeyError, TypeError, OSError, ValueError) as error:
         raise Stuck(f"日誌の入力または原本の保護を確かめられません: {error}") from error
     receipt = area / "live-receipts" / f"{plan_id}.json"
+    receipt_temp = receipt_temporary(receipt)
+    if guard.clear_exclusive_temp(receipt_temp, receipt):
+        sync_directory(receipt.parent)
     prior = load(guard, receipt)
     result = journal["result"]
     marker = load(guard, area / TRANSACTION)
@@ -1021,7 +1032,8 @@ def finish(guard, area, journal, checkpoint):
     except (OSError, Conflict) as error:
         journal["reason"] = str(error)
         return rollback(guard, area, journal, changes)
-    write(guard, receipt, encoded(journal["result"]), replace=True)
+    write(guard, receipt, encoded(journal["result"]), replace=True, temporary=receipt_temp,
+          before_publish=lambda: checkpoint("before_live_receipt"))
     commit_live_head(guard, area, result)
     checkpoint("after_receipt")
     acknowledge(guard, area, ("live", result))
@@ -1036,6 +1048,8 @@ def acquire(guard, area, plan):
     owner = {"lock_id": uuid.uuid4().hex, "plan_id": plan.get("plan_id", plan.get("result", {}).get("plan_id")),
              "pid": os.getpid(), "host": socket.gethostname(), "raw_root": plan["raw_root"],
              "started_at": time.time()}
+    if "accept_live_edits" in plan:
+        owner["operation"] = "accept_live_edits"
     write(guard, area / OWNER, encoded(owner), replace=True)
 
 

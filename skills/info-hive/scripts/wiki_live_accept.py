@@ -189,6 +189,10 @@ def finish(guard, area, journal, checkpoint):
     result = _check_plan(guard, area, plan, journal["result"].get("plan_sha256"), check_scope=False)
     if result != journal["result"] or plan["raw_root"] != journal["raw_root"]:
         raise live.Stuck("現行内容の承認日誌と計画が一致しません")
+    receipt = area / "live-receipts" / f'{result["plan_id"]}.json'
+    temporary = live.receipt_temporary(receipt)
+    if guard.clear_exclusive_temp(temporary, receipt):
+        publish.sync_directory(receipt.parent)
     prior = _check_basis(guard, area, plan, result)
     marker = live.load(guard, area / publish.LIVE_TRANSACTION)
     if marker is not None and marker != result:
@@ -205,8 +209,8 @@ def finish(guard, area, journal, checkpoint):
         if reason:
             live.clear_transaction(guard, area, committed=False)
             return {**result, "state": "aborted", "reason": reason}
-        receipt = area / "live-receipts" / f'{result["plan_id"]}.json'
-        live.write(guard, receipt, publish.encoded(result))
+        live.write(guard, receipt, publish.encoded(result), temporary=temporary,
+                   before_publish=lambda: checkpoint("before_live_receipt"))
         checkpoint("after_accept_receipt")
     live.commit_live_head(guard, area, result)
     checkpoint("after_receipt")
@@ -231,7 +235,7 @@ def apply(wiki, plan, expected, *, checkpoint=lambda _: None, timeout=live.WAIT_
     area = guard.root / publish.AREA
     with live.with_gate(guard, timeout), guard.hold_lock(area / "pending.lock", timeout=timeout):
         publish.check_live_writer(guard, area)
-        result = _check_plan(guard, area, plan, expected)
+        result = _check_plan(guard, area, plan, expected, check_scope=False)
         receipt = area / "live-receipts" / f'{result["plan_id"]}.json'
         prior = live.load(guard, receipt)
         if prior is not None:
@@ -239,6 +243,8 @@ def apply(wiki, plan, expected, *, checkpoint=lambda _: None, timeout=live.WAIT_
                 raise publish.Conflict("同じ操作 ID に別の承認が確定しています")
             status = receipt_status(guard, area, prior)
             return dict(status, state="already_applied") if status["state"] == "applied" else status
+        if not _scope_matches(guard, area, plan):
+            raise publish.Conflict("承認した wiki または原本の根の実体と一致しません")
         if live.pending_blockers(guard):
             raise publish.Conflict("保留中のライブ保存を先に処理してください")
         _check_basis(guard, area, plan, result)
