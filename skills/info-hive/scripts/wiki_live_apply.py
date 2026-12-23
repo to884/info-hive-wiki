@@ -41,7 +41,7 @@ PLACEHOLDERS = {
     "（コンセプトのページを作ると追加される）", "（クエリの回答を保存すると追加される）",
 }
 COMMANDS = {"begin", "new", "new-source", "new-experience", "prepare-ingest", "prepare-learn", "edit", "index-add", "log-entry", "log-lint", "log-sub", "depends-on", "diff", "rebase",
-            "unlock", "pending", "retry", "discard-save", "discard-live-pending"}
+            "unlock", "pending", "retry", "discard-save", "discard-live-pending", "plan-accept-live-edits", "accept-live-edits"}
 
 
 class Stuck(Conflict):
@@ -77,11 +77,28 @@ def read_journal(guard, area):
     try:
         journal = load(guard, area / JOURNAL)
         if journal is not None and (not isinstance(journal, dict) or
-                not {"wiki_identity", "raw_root", "result", "changes"} <= journal.keys()):
+                not {"wiki_identity", "raw_root", "result"} <= journal.keys() or
+                ("changes" in journal) == ("accept_live_edits" in journal)):
             raise ValueError("日誌の項目が足りません")
         return journal
     except (OSError, ValueError) as error:
         raise Stuck(f"中断した日誌を読めません: {error}") from error
+
+
+def acceptance_recovery(guard, area, journal):
+    if journal is not None:
+        return "accept_live_edits" in journal
+    marker = load(guard, area / TRANSACTION)
+    if marker is not None:
+        return isinstance(marker, dict) and marker.get("operation") == "accept_live_edits"
+    owner = load(guard, area / OWNER)
+    return isinstance(owner, dict) and owner.get("operation") == "accept_live_edits"
+
+
+def notify_acceptance_recovery(result):
+    if (result and result.get("operation") == "accept_live_edits"
+            and result.get("state") in {"aborted", "reapproval_required", "files_unavailable"}):
+        print(f"現行内容の承認の復旧結果: {result['plan_id']} {result['state']}", file=sys.stderr)
 
 
 def portable_path(name):
@@ -913,6 +930,10 @@ def finish_without_journal(guard, area):
     result = load(guard, area / "live-receipts" / f"{checked(marker['plan_id'], PLAN_ID)}.json")
     if result != marker:
         raise Stuck("ライブ書き込みの記録は残っていますが日誌がありません。日誌を復元してください")
+    if result.get("operation") == "accept_live_edits":
+        from wiki_live_accept import receipt_status
+
+        return receipt_status(guard, area, result)
     verify_live_retry(guard, area, result)
     acknowledge(guard, area, ("live", result))
     return result
@@ -942,13 +963,24 @@ def rollback(guard, area, journal, changes):
     return dict(journal["result"], state="aborted", reason=journal["reason"])
 
 
+def receipt_temporary(receipt):
+    return receipt.with_name(f".wiki-live-receipt-{receipt.stem}.tmp")
+
+
 def finish(guard, area, journal, checkpoint):
     from wiki_restore import acknowledge
 
+    if "accept_live_edits" in journal:
+        from wiki_live_accept import finish as finish_acceptance
+
+        with guard.hold_lock(area / "pending.lock", timeout=WAIT_SECONDS):
+            return finish_acceptance(guard, area, journal, checkpoint)
     if list(guard.root_id) != journal["wiki_identity"]:
         raise Conflict("日誌を作った wiki の実体が変わりました")
     try:
         changes = transaction_changes(guard, journal)
+        if not changes:
+            raise Stuck("通常のライブ日誌に変更がありません")
         plan_id = checked(journal["result"]["plan_id"], PLAN_ID)
         changes = [(path, before, after, path.with_name(f".wiki-live-{plan_id}-{i}.tmp"))
                    for i, (path, before, after) in enumerate(changes)]
@@ -962,6 +994,9 @@ def finish(guard, area, journal, checkpoint):
     except (KeyError, TypeError, OSError, ValueError) as error:
         raise Stuck(f"日誌の入力または原本の保護を確かめられません: {error}") from error
     receipt = area / "live-receipts" / f"{plan_id}.json"
+    receipt_temp = receipt_temporary(receipt)
+    if guard.clear_exclusive_temp(receipt_temp, receipt):
+        sync_directory(receipt.parent)
     prior = load(guard, receipt)
     result = journal["result"]
     marker = load(guard, area / TRANSACTION)
@@ -997,7 +1032,8 @@ def finish(guard, area, journal, checkpoint):
     except (OSError, Conflict) as error:
         journal["reason"] = str(error)
         return rollback(guard, area, journal, changes)
-    write(guard, receipt, encoded(journal["result"]), replace=True)
+    write(guard, receipt, encoded(journal["result"]), replace=True, temporary=receipt_temp,
+          before_publish=lambda: checkpoint("before_live_receipt"))
     commit_live_head(guard, area, result)
     checkpoint("after_receipt")
     acknowledge(guard, area, ("live", result))
@@ -1012,6 +1048,8 @@ def acquire(guard, area, plan):
     owner = {"lock_id": uuid.uuid4().hex, "plan_id": plan.get("plan_id", plan.get("result", {}).get("plan_id")),
              "pid": os.getpid(), "host": socket.gethostname(), "raw_root": plan["raw_root"],
              "started_at": time.time()}
+    if "accept_live_edits" in plan:
+        owner["operation"] = "accept_live_edits"
     write(guard, area / OWNER, encoded(owner), replace=True)
 
 
@@ -1129,14 +1167,18 @@ def apply(directory, expected, *, checkpoint=lambda _: None, timeout=WAIT_SECOND
                             restored = finish(guard, area, existing, lambda _: None)
                         finally:
                             remove(guard, area / OWNER)
+                        notify_acceptance_recovery(restored)
                         if restored["plan_id"] == plan["plan_id"] and restored["state"] == "applied":
                             if restored["plan_sha256"] != expected:
                                 raise Conflict("別の承認済み差分がこの計画ですでに適用されています")
                             if guard.file_info(path):
                                 remove(guard, path)
                             return dict(restored, state="already_applied")
-                    elif finish_without_journal(guard, area):
-                        remove(guard, area / TRANSACTION)
+                    else:
+                        restored = finish_without_journal(guard, area)
+                        if restored:
+                            remove(guard, area / TRANSACTION)
+                            notify_acceptance_recovery(restored)
                     prior = load(guard, receipt)
                     if prior:
                         result = completed_live_retry(guard, area, prior, expected)
@@ -1202,7 +1244,8 @@ def unlock(wiki, lock_id=None):
     owner = load(guard, area / OWNER)
     if owner is None:
         return {"state": "none"}
-    check_recovery_roots(guard, owner["raw_root"])
+    if not acceptance_recovery(guard, area, read_journal(guard, area)):
+        check_recovery_roots(guard, owner["raw_root"])
     try:
         with with_gate(guard, 0):
             live_mode(guard)
@@ -1211,9 +1254,11 @@ def unlock(wiki, lock_id=None):
                 return {"state": "none"}
             if lock_id is not None and owner["lock_id"] != lock_id:
                 raise Conflict("指定した書き手と一致しません")
-            protect_roots(guard, owner["raw_root"])
-            check_recovery_roots(guard, owner["raw_root"])
-            if read_journal(guard, area) is None:
+            journal = read_journal(guard, area)
+            if not acceptance_recovery(guard, area, journal):
+                protect_roots(guard, owner["raw_root"])
+                check_recovery_roots(guard, owner["raw_root"])
+            if journal is None:
                 finish_without_journal(guard, area)
             remove(guard, area / OWNER)
             return {"state": "unlocked", "lock_id": owner["lock_id"]}
@@ -1234,7 +1279,8 @@ def recovery_summary(journal, owner):
     if journal is None:
         return {"state": "locked" if owner else "none", "owner": owner}
     return {"state": journal.get("phase", "prepared"), "plan_id": checked(journal["result"]["plan_id"], PLAN_ID),
-            "reason": journal.get("reason"), "files": [entry["path"] for entry in journal["changes"]],
+            "reason": journal.get("reason"), "files": (journal["result"]["files"] if "accept_live_edits" in journal
+                                                          else [entry["path"] for entry in journal["changes"]]),
             "raw_root": journal["raw_root"], "owner": owner}
 
 
@@ -1246,7 +1292,7 @@ def recover(wiki, *, show=False, discard=None):
     existing = read_journal(guard, area)
     if show:
         return recovery_summary(existing, load(guard, area / OWNER))
-    if existing:
+    if existing and not acceptance_recovery(guard, area, existing):
         check_recovery_roots(guard, existing["raw_root"])
     with with_gate(guard, WAIT_SECONDS):
         live_mode(guard)
@@ -1262,7 +1308,8 @@ def recover(wiki, *, show=False, discard=None):
             return {"state": "none"}
         plan_id = checked(journal["result"]["plan_id"], PLAN_ID)
         state = journal.get("phase", "prepared")
-        check_recovery_roots(guard, journal["raw_root"])
+        if not acceptance_recovery(guard, area, journal):
+            check_recovery_roots(guard, journal["raw_root"])
         if discard is not None:
             if checked(discard, PLAN_ID) != plan_id or state != "rollback":
                 raise Conflict("保留中の日誌の plan_id を指定してください")
@@ -1287,6 +1334,17 @@ def pending(wiki):
 
 
 def operate(args):
+    if args.cmd in {"plan-accept-live-edits", "accept-live-edits"}:
+        from wiki_live_accept import apply as accept, prepare as plan_acceptance
+
+        if args.cmd == "plan-accept-live-edits":
+            return plan_acceptance(args.wiki, args.raw_root, args.operation_id)
+        plan = json.loads(args.plan.read_text(encoding="utf-8-sig"))
+        if isinstance(plan, dict) and "plan" in plan:
+            if plan.get("plan_sha256") != args.expect_sha256:
+                raise Conflict("承認した現行内容の計画の指紋が一致しません")
+            plan = plan["plan"]
+        return accept(args.wiki, plan, args.expect_sha256)
     if args.cmd == "begin":
         return begin(args.wiki, args.raw_root, args.name, release_id=args.release_id, allow_publication=True)
     if args.cmd == "retry":
@@ -1373,6 +1431,14 @@ def main(argv):
     setup.add_argument("--raw-root", required=True, type=Path)
     setup.add_argument("--name", required=True)
     setup.add_argument("--release-id")
+    acceptance_plan = sub.add_parser("plan-accept-live-edits", help="初回公開前の現行内容とライブ完了記録の差異を試算する")
+    acceptance_plan.add_argument("--wiki", required=True, type=Path)
+    acceptance_plan.add_argument("--raw-root", required=True, type=Path)
+    acceptance_plan.add_argument("--operation-id", required=True)
+    acceptance = sub.add_parser("accept-live-edits", help="承認した現行内容をライブ完了記録へ追加する")
+    acceptance.add_argument("--wiki", required=True, type=Path)
+    acceptance.add_argument("--plan", required=True, type=Path)
+    acceptance.add_argument("--expect-sha256", required=True)
     for command in ("retry", "discard-save", "discard-live-pending"):
         save = sub.add_parser(command)
         save.add_argument("--wiki", required=True, type=Path)
@@ -1449,4 +1515,8 @@ def main(argv):
             print(f"frontmatter の指摘: {warning['path']} {warning['rule']} ({keys})", file=sys.stderr)
     else:
         print(json.dumps(result, ensure_ascii=False))
+    if result.get("operation") == "accept_live_edits" and result.get("state") in {"aborted", "reapproval_required", "files_unavailable"}:
+        return 4
+    if args.cmd == "plan-accept-live-edits" and result.get("state") == "blocked":
+        return 4
     return 4 if result.get("state") == "pending" else 0

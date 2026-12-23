@@ -1092,7 +1092,8 @@ def apply_plan(wiki, source, plan, expect_sha256, *, checkpoint=lambda _: None, 
                             from wiki_republish import check_candidate
                             check_candidate(guard, area, active, plan, WriteGuard(stage / "wiki", strict_root=True),
                                             capability=capability)
-                        guard.write_bytes(area / JOURNAL, encoded(journal))
+                        guard.write_bytes(area / JOURNAL, encoded(journal),
+                                          before_publish=lambda: checkpoint("before_initial_journal"))
                         sync_directory(area)
                 else:
                     guard.write_bytes(area / JOURNAL, encoded(journal))
@@ -1169,7 +1170,7 @@ def main(argv=None):
         return wiki_live_apply.main(argv)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.epilog = ("共通の保存: begin, new, new-source, new-experience, prepare-ingest, prepare-learn, edit, index-add, log-entry, log-lint, log-sub, depends-on, "
-                     "diff, rebase, apply --apply-dir, pending, retry, discard-save")
+                     "diff, rebase, apply --apply-dir, pending, retry, discard-save, plan-accept-live-edits, accept-live-edits")
     sub = parser.add_subparsers(dest="cmd", required=True)
     view = sub.add_parser("view", help="読み取る wiki と公開版を特定する")
     view.add_argument("--wiki", required=True, type=Path)

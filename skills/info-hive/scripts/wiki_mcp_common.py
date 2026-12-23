@@ -69,7 +69,7 @@ SERVER_FILES = ("wiki_mcp_common.py", "wiki_mcp_server.py", "wiki_index.py", "wi
                 "wiki_browse_highlight.py",
                 "wiki_fetch.py", "wiki_rawcheck.py", "wiki_x_url.py", "wiki_youtube_url.py", "wiki_fsguard.py", "wiki_raw_roots.py",
                 "wiki_raw_ingest.py", "wiki_encoding.py",
-                "wiki_apply.py", "wiki_live_apply.py", "wiki_public_save.py", "wiki_public_projection.py",
+                "wiki_apply.py", "wiki_live_apply.py", "wiki_live_accept.py", "wiki_public_save.py", "wiki_public_projection.py",
                 "wiki_semantic_format.py", "wiki_semantic_model.py", "wiki_semantic_reader.py",
                 # P3 の形式の遷移の照合。公開の書く段が遅れて読み込む。MCP から意味の書込みは公開しない
                 "wiki_semantic_apply.py", "wiki_semantic_definitions.py", "wiki_semantic_gate.py", "wiki_semantic_store.py",
