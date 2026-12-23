@@ -2,9 +2,9 @@
 
 # コマンド
 
-Claude Code のプラグインには、14個の `/wiki:*` スラッシュコマンドが付属する。ほかのエージェントでは、同じ依頼を自然言語で伝える。どちらの方法でも、裏で同じスキルが呼び出される。
+Claude Code のプラグインには、`/wiki:*` スラッシュコマンドが付属する。ほかのエージェントでは、同じ依頼を自然言語で伝える。どちらの方法でも、裏で同じスキルが呼び出される。
 
-`/wiki:init` と `/wiki:help` 以外のコマンドは、初期化された wiki（ルートに `SCHEMA.md` がある）だけを扱う。wiki の場所に `SCHEMA.md` がなければ（まだ初期化していないか、GitHub の wiki の写しのような、ほかの用途の `wiki/` のとき）、何も書かずに止まり、`/wiki:init` を案内する。同梱のスクリプトと MCP のツールも同じ判定で止まる。
+wiki を対象とする操作は、`/wiki:init` による初期化後の wiki（ルートに `SCHEMA.md` がある）だけを扱う。wiki の場所に `SCHEMA.md` がなければ（まだ初期化していないか、GitHub の wiki の写しのような、ほかの用途の `wiki/` のとき）、何も書かずに止まり、`/wiki:init` を案内する。wiki のパスを受け取る同梱のスクリプトと MCP のツールも同じ判定で止まる。ヘルプと `/wiki:ontology inspect` は wiki の初期化を必要としない。
 
 | コマンド | 内容 |
 | --- | --- |
@@ -14,6 +14,7 @@ Claude Code のプラグインには、14個の `/wiki:*` スラッシュコマ�
 | [`/wiki:lint`](#wikilint) | 構造と内容の健全性をチェックする。 |
 | [`/wiki:stats`](#wikistats) | 規模、リンク密度と、スケーリングのどの閾値に達しているかを表示する。 |
 | [`/wiki:graph <action>`](#wikigraph-action) | 型付きグラフ層をコンパイル、lint、またはクエリする。 |
+| [`/wiki:ontology <action>`](#wikiontology-action) | Ossie の定義案を作り、検査・状態確認・採用計画の試算を行う。 |
 | [`/wiki:browse [slug]`](#wikibrowse-slug) | wiki をブラウザで閲覧する。 |
 | [`/wiki:overview <page>`](#wikioverview-page) | 指定したページから図を中心にした概要を作り、別のサイドカーに保存する。 |
 | [`/wiki:export <記事>`](#wikiexport-page) | 記事と関連記事と原本を ZIP にまとめる。 |
@@ -120,6 +121,18 @@ wiki の型付きグラフ層をコンパイル、lint、またはクエリす�
 ```
 
 `extract` は markdown をコンパイルして `nodes.jsonl`、`edges.jsonl`、`graph.sqlite`、`graph.graphml` を作る。`lint` は型付きエッジを検証する。クエリ系のサブコマンドは、コンパイル済みのグラフをたどる。正本は markdown のままなので、グラフはいつ削除して作り直してもよい。[グラフ層のガイド](./graph.md)を参照。
+
+## `/wiki:ontology <action>`
+
+wiki の内容や用途に合わせて Ossie のオントロジーを提案し、公式仕様と info-hive の対応能力を照合する。
+
+- `/wiki:ontology propose` — 対象 wiki、知りたい問い、根拠になる記事を確認し、型と関係の定義案を作る。
+- `/wiki:ontology inspect <ontology.json>` — 候補の定義の公式検査状態、処理能力、診断と指紋を確認する。
+- `/wiki:ontology status` — 現在の固定公開版の意味の状態と主張数を確認する。
+- `/wiki:ontology plan <ontology.json>` — 形式2の固定公開版に対する定義採用の確認対象と指紋を試算する。
+
+検査は改行変換を無効にして取得した固定コミットの Ossie 公式仕様と Python 3.12 で行う。採用計画の試算には形式2の現在公開版 ID が必要であり、変更前後の意味版と失効する評価を確認できる。状態確認の件数は主張 head の件数である。
+初期の対応範囲は実体型と二項関係。定義採用には書き込みの有効化と別承認が必要であり、ここでは候補の作成・検査・読み取り・試算を行う。
 
 ## `/wiki:browse [slug]`
 
