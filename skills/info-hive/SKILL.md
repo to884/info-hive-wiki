@@ -1,7 +1,7 @@
 ---
 name: info-hive
 description: |
-  日本語の論文、記事、文字起こし、メモ、PDF、プロジェクトでの調査結果から、LLM が整理するナレッジベース（wiki）を作り、保守する。ソースをリンクでつないだ Markdown のページに取り込み、出典つきで質問に答え、wiki を lint またはアップグレードし、役に立つ回答をシンセシスのページとして残す。検証済みのタスクの経験を記録し、根拠にもとづくスキルの改善案を作成・評価・適用し、必要に応じてロールバックすることもできる。「この資料を wiki に取り込んで」「この URL を wiki に取り込んで」「この YouTube の動画を wiki に取り込んで」「wiki には〜について何と書いてある？」「wiki を lint して」「このタスクから学んで」「この手順を改善して」のような依頼や、"add this to my wiki" のような英語の依頼、/wiki:ingest、/wiki:query、/wiki:overview、/wiki:export、/wiki:import、/wiki:learn、/wiki:evolve で起動する。wiki はローカルのフォルダーに置き、日本語のファイル名とページ、日本語と英語が混ざる本文を扱える。インデックスを先に読むナビゲーション、アトミックなページ、日本語に対応したハイブリッド検索を使う。
+  日本語の論文、記事、文字起こし、メモ、PDF、プロジェクトでの調査結果から、LLM が整理するナレッジベース（wiki）を作り、保守する。ソースをリンクでつないだ Markdown のページに取り込み、出典つきで質問に答え、wiki を lint またはアップグレードし、役に立つ回答をシンセシスのページとして残す。Ossie のオントロジーの定義案を提案・検査し、採用計画を試算する。検証済みのタスクの経験を記録し、根拠にもとづくスキルの改善案を作成・評価・適用し、必要に応じてロールバックすることもできる。「この資料を wiki に取り込んで」「この URL を wiki に取り込んで」「この YouTube の動画を wiki に取り込んで」「wiki には〜について何と書いてある？」「wiki を lint して」「オントロジーを定義して」「このタスクから学んで」「この手順を改善して」のような依頼や、"add this to my wiki" のような英語の依頼、/wiki:ingest、/wiki:query、/wiki:overview、/wiki:ontology、/wiki:export、/wiki:import、/wiki:learn、/wiki:evolve で起動する。wiki はローカルのフォルダーに置き、日本語のファイル名とページ、日本語と英語が混ざる本文を扱える。インデックスを先に読むナビゲーション、アトミックなページ、日本語に対応したハイブリッド検索を使う。
 ---
 
 # info-hive（日本語の LLM Wiki）
@@ -37,6 +37,7 @@ uv run --quiet --script "<skill-root>/scripts/wiki_codex.py" <操作>
 | 初期化・更新（`init`／`upgrade`） | [実行環境の準備](references/retrieval-setup.md) と、エージェントの指示に wiki を登録するときの [連携手順](references/agent-memory-integration.md) |
 | 健全性の点検（`lint`） | [lint の手順](references/lint-workflow.md)。修正の適用には利用者の承認を得る |
 | 関係の照会・更新（`graph`） | [グラフの手順](references/graph-workflow.md) |
+| Ossie の定義案、検査、意味状態、採用計画（`ontology`） | プラグインの該当コマンド |
 | ページの概要（`overview`） | [概要の手順](references/overview-workflow.md) |
 | 規模の確認（`stats`） | MCP の `stats`、使えなければ `scripts/wiki_stats.py`。規模に応じた対処は [管理の手順](references/scaling-playbook.md) |
 | 閲覧・記事の受け渡し（`browse`／`export`／`import`） | プラグインの該当コマンド |
